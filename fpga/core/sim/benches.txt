@@ -1,0 +1,11 @@
+# name       expect  iverilog arguments
+sd           PASS    tb_exts_sd.v ../rtl/exts_sd.sv ../rtl/sd_host.v ../rtl/sd_buffer.v
+sd_mut_crc   FAIL    -DMUTANT_CRC tb_exts_sd.v ../rtl/exts_sd.sv ../rtl/sd_host.v ../rtl/sd_buffer.v
+sd_mut_key   FAIL    -DMUTANT_KEY tb_exts_sd.v ../rtl/exts_sd.sv ../rtl/sd_host.v ../rtl/sd_buffer.v
+sd_mut_lane  FAIL    -DMUTANT_LANE tb_exts_sd.v ../rtl/exts_sd.sv ../rtl/sd_host.v ../rtl/sd_buffer.v
+%synth       exts_sd -DBUFFER_STUB ../rtl/exts_sd.sv ../rtl/sd_host.v ../rtl/sd_buffer.v
+sd_gate0     PASS    -DONLY=0 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
+sd_gate1     PASS    -DONLY=1 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
+sd_gate2     PASS    -DONLY=2 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
+sd_gate3     PASS    -DONLY=3 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
+sd_gate4     PASS    -DONLY=4 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@

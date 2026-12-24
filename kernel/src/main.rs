@@ -15,6 +15,7 @@ mod heap;
 mod init;
 mod ktest;
 mod scheduler;
+mod sd;
 mod selftest;
 mod soak;
 mod syscall;

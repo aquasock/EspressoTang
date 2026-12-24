@@ -1,17 +1,23 @@
 //! /dev/ktest: write a line to run one of the kernel's own tests.
 
+use alloc::vec;
+
 use crate::arch::sync::Mutex;
 use crate::prelude::*;
 use crate::scheduler::{self, PRIO_DEFAULT};
 use crate::vfs::devfs::Device;
-use crate::{arch, console, selftest, soak};
+use crate::{arch, console, sd, selftest, soak};
 
-const HELP: &str = "selftest | soak [seconds] | overflow | illegal | nested | panic | rom\n";
+const HELP: &str = "selftest | soak [seconds] | overflow | illegal | nested | panic | rom\n\
+    sd start | sd dump <sector> | sd read <sector> <count> | sd scratch <sector> <count>\n";
 
 pub struct KTest;
 
 /// The line so far: `echo` writes its words one at a time.
 static LINE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// The `sd` test asked for.
+static SD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 pub fn back_to_rom() -> ! {
     arch::interrupts::disable();
@@ -56,6 +62,24 @@ impl Device for KTest {
                 core::arch::asm!("la {0}, __fault_stack_top", "csrw mscratch, {0}", "ebreak", out(reg) _)
             }, 0),
             Some("panic") => (|_| panic!("asked for"), 0),
+            Some("sd") => {
+                let kind = match words.next() {
+                    Some("start") => 0,
+                    Some("dump") => 1,
+                    Some("read") => 2,
+                    Some("scratch") => 3,
+                    _ => return Err(KError::InvalidArgument),
+                };
+                let mut asked = vec![kind];
+                for word in words {
+                    asked.push(word.parse().map_err(|_| KError::InvalidArgument)?);
+                }
+                *SD.lock() = asked;
+                (|_| {
+                    let asked = core::mem::take(&mut *SD.lock());
+                    sd::test(&asked)
+                }, 0)
+            }
             Some("rom") => (|_| back_to_rom(), 0),
             Some(_) => return Err(KError::InvalidArgument),
             None => return Ok(buf.len()),

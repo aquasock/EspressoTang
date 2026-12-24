@@ -4,8 +4,9 @@ EspressoOS, a Unix-like operating system in `no_std` Rust, for the Sipeed Tang
 Console 138K.
 
 **Status: `sh` and some forty small programs run on the AE350 over the USB serial
-console, from a RAM filesystem. No SD card, HDMI or input devices yet, and a PC
-has to load it.**
+console, from a RAM filesystem. The kernel can read and write the SD card, but no
+filesystem on it is mounted yet. No HDMI or input devices yet, and a PC has to
+load it.**
 
 ## The design
 
@@ -40,21 +41,28 @@ The kernel source is
 3. The machine timer switches between two tasks that never yield.
 4. `sh` runs with pipes, `/dev`, `/proc` and a RAM filesystem.
 
-After it, in order: an SD card controller in the FPGA, starting without a PC,
-the console on HDMI, the I2C controller and clock, then Bluetooth through the
-BL616.
+It is done, and so is an SD card controller in the FPGA. Next, in order: the
+card's FAT32 volume at `/sd`, read-only and then writable; programs and settings on
+the card; starting without a PC; the console on HDMI; the I2C controller and
+clock; then Bluetooth through the BL616.
 
 ## Building and running
 
 `make` builds `userland/` and then the kernel, which carries the programs and
 unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
 
-`make run` loads it into a board in one-wire mode whose FPGA runs TinyVCMI's
-AE350 core with its DDR3 handed over, and stays as the console. Ctrl-] leaves;
+`fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9` builds the FPGA core, one
+placement for each seed, in about an hour. It needs TinyVCMI and Tang-Build beside
+this repository. Use a seed reported as PASS; with seeds 1 to 9 that was seed 3.
+`tools/load_core.sh <core.fs>` loads it into a board in one-wire mode, which is
+needed again whenever the board has lost power.
+
+`make run` then loads the kernel and stays as the console. Ctrl-] leaves;
 Ctrl-\ three times sends the board back to its boot ROM whatever is running.
 
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on
-the board in about a minute.
+the board in about a minute. `tools/sd_test.py` tests the SD card driver, with the
+test files on the card; it writes only to free sectors and puts them back.
 
 ## Project records
 
