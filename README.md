@@ -58,7 +58,7 @@ The board runs from either USB-C port. The power port's data lines go to the
 FPGA; the OTG port's go to the BL616, which is Sipeed's USB debugger when a PC is
 there. The BL616 must hold no firmware that takes the SD card, as TinyTang and
 TangCore do: with its application area blank the board starts from a wall
-supply too (records BRD-004 and BRD-005).
+supply on either port (records BRD-004 and BRD-005).
 
 `tools/load_core.sh <core.fs>` loads it into a board in one-wire mode until its
 power is cut. `tools/flash_core.py write <core.fs>` puts it in the flash the FPGA
