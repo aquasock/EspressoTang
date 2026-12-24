@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The board's one-wire serial port at rates Linux's ftdi_sio refuses.
+
+    tools/one_wire.py listen [seconds]
+    tools/one_wire.py run <elf> [load_ae350.py options]
+
+In one-wire mode the BL616 poses as an FT2232C.  Linux caps that type at
+3 Mbaud and silently gives 9600 for anything above, but the bridge itself
+accepts an FT2232H's SET_BAUDRATE.  So the port is opened at 2 Mbaud and the
+rate is then set with that request over libusb, which needs no claim on the
+interface and leaves the tty in use.  `run` uses TinyVCMI's program loader
+from the checkout beside this one (TINYVCMI overrides its path).
+"""
+import ctypes
+import glob
+import os
+import sys
+import time
+
+import serial
+
+BAUD = 5_000_000                # TinyVCMI's AE350 UART, UART_DIV2 = 30
+PORT_GLOB = "/dev/serial/by-id/usb-SIPEED_USB_Debugger_*-if01-port0"
+VID, PID, CHANNEL_B = 0x0403, 0x6010, 2
+FRACTION = (0, 3, 2, 4, 1, 5, 6, 7)     # FTDI's code for each eighth
+REAL_SERIAL = serial.Serial
+
+
+def find_port():
+    ports = glob.glob(PORT_GLOB)
+    if len(ports) != 1:
+        sys.exit(f"one_wire: found {len(ports)} one-wire ports; is the board on "
+                 "the OTG cable alone?")
+    return ports[0]
+
+
+def set_rate(baud):
+    """Set the UART channel's rate from the FT2232H's 12 MHz base; return it."""
+    eighths = round(12_000_000 * 8 / baud)
+    code = (eighths >> 3) | FRACTION[eighths & 7] << 14 | 0x20000
+    usb = ctypes.CDLL("libusb-1.0.so.0")
+    usb.libusb_open_device_with_vid_pid.restype = ctypes.c_void_p
+    usb.libusb_open_device_with_vid_pid.argtypes = [
+        ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint16]
+    usb.libusb_control_transfer.argtypes = [
+        ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16,
+        ctypes.c_uint16, ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint]
+    usb.libusb_close.argtypes = [ctypes.c_void_p]
+    usb.libusb_exit.argtypes = [ctypes.c_void_p]
+    if usb.libusb_init(None) != 0:
+        raise OSError("libusb_init failed")
+    try:
+        dev = usb.libusb_open_device_with_vid_pid(None, VID, PID)
+        if not dev:
+            raise OSError("cannot open the bridge over libusb")
+        rc = usb.libusb_control_transfer(
+            dev, 0x40, 3, code & 0xFFFF, (code >> 16) << 8 | CHANNEL_B, None, 0, 1000)
+        usb.libusb_close(dev)
+        if rc != 0:
+            raise OSError(f"the bridge refused SET_BAUDRATE ({rc})")
+    finally:
+        usb.libusb_exit(None)
+    return 12_000_000 * 8 / eighths
+
+
+def open_port(port=None, baud=BAUD, **kwargs):
+    ser = REAL_SERIAL(port or find_port(), 2_000_000, **kwargs)
+    time.sleep(0.05)
+    set_rate(baud)
+    time.sleep(0.05)
+    ser.reset_input_buffer()
+    return ser
+
+
+class FastSerial(REAL_SERIAL):
+    """A port the caller configures and opens itself, moved to BAUD once open."""
+
+    def open(self):
+        super().open()
+        time.sleep(0.05)
+        set_rate(BAUD)
+        time.sleep(0.05)
+        self.reset_input_buffer()
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run"):
+        sys.exit(__doc__)
+    if sys.argv[1] == "listen":
+        end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 5)
+        with open_port(timeout=0.1) as ser:
+            while time.time() < end:
+                sys.stdout.buffer.write(ser.read(4096))
+                sys.stdout.flush()
+        return 0
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    tools = os.path.join(os.environ.get("TINYVCMI", os.path.join(root, "TinyVCMI")), "tools")
+    sys.path.insert(0, tools)
+    import load_ae350
+    load_ae350.serial.Serial = FastSerial
+    sys.argv = ["load_ae350.py", "--port", find_port(), "--baud", "2000000", *sys.argv[2:]]
+    return load_ae350.main()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
