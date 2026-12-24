@@ -6,6 +6,7 @@
     tools/one_wire.py run <elf> [load_ae350.py options]
     tools/one_wire.py boot <elf> [--run COMMAND]... [--seconds N]
     tools/one_wire.py start [--hold]
+    tools/one_wire.py console
 
 In one-wire mode the BL616 poses as an FT2232C.  Linux caps that type at
 3 Mbaud and silently gives 9600 for anything above, but the bridge itself
@@ -21,6 +22,8 @@ with N seconds for each (default 30), and exits with the last one's status.
 
 `start` shows how a core that was just loaded starts, until a kernel from the
 SD card runs or the boot ROM waits for the PC; --hold makes it wait.
+
+`console` joins a kernel that is already running, and loads nothing.
 """
 import argparse
 import ctypes
@@ -235,7 +238,7 @@ def boot(argv):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run", "boot", "start"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run", "boot", "start", "console"):
         sys.exit(__doc__)
     if sys.argv[1] == "listen":
         end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 5)
@@ -246,6 +249,11 @@ def main():
         return 0
     if sys.argv[1] == "start":
         return start("--hold" in sys.argv[2:])
+    if sys.argv[1] == "console":
+        with open_port(timeout=0.05) as ser:
+            ser.write(b"\r")            # for a fresh prompt
+            console(ser)
+        return 0
     if sys.argv[1] == "boot":
         return boot(sys.argv[2:])
     load_ae350 = loader()

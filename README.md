@@ -53,8 +53,10 @@ unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
 `fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9` builds the FPGA core, one
 placement for each seed, in about an hour. It needs TinyVCMI and Tang-Build beside
 this repository. Use a seed reported as PASS; with seeds 1 to 9 that was seed 3.
-`tools/load_core.sh <core.fs>` loads it into a board in one-wire mode, which is
-needed again whenever the board has lost power.
+`tools/load_core.sh <core.fs>` loads it into a board in one-wire mode until its
+power is cut. `tools/flash_core.py write <core.fs>` puts it in the flash the FPGA
+loads itself from at power-up, and checks it, in about five minutes. Save what is
+there first with `tools/flash_core.py save <file>`; `restore` puts it back.
 
 The core tests the DDR3 and starts the processor by itself. Its boot ROM gives the
 PC two seconds and then starts `kernel.bin` from the root of the SD card, or
@@ -64,7 +66,7 @@ built and has it write itself there, keeping the last one as `kernel.old`; or co
 the ROM waits for the PC. `tools/load_core.sh --hold` makes it wait from the start.
 
 `make run` loads the kernel from the PC, whatever is running, and stays as the
-console. Ctrl-] leaves; Ctrl-\ three times sends the board back to its boot ROM.
+console. `make console` joins a kernel that is already running. Ctrl-] leaves; Ctrl-\ three times sends the board back to its boot ROM.
 
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on
 the board in about a minute. `tools/sd_test.py` tests the SD card driver, with the

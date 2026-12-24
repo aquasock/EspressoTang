@@ -7,7 +7,7 @@ APPS   := $(basename $(notdir $(wildcard userland/apps/src/bin/*.rs)))
 # target.
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
-.PHONY: all userland run install
+.PHONY: all userland run install console
 all: userland
 	cargo build --release --locked
 	python3 tools/check_image.py $(KERNEL)
@@ -24,6 +24,10 @@ userland:
 # The board in one-wire mode, a core loaded.
 run: all
 	python3 tools/one_wire.py boot $(KERNEL)
+
+# Join the system that is already running, with nothing built or loaded.
+console:
+	@python3 tools/one_wire.py console
 
 # Run it, and have the board start it from the SD card from now on.
 install: all
