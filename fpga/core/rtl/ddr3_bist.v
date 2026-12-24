@@ -273,10 +273,20 @@ module ddr3_bist #(
             r_last <= (v == RLAST[R_LOG2-1:0]);
         end
     endtask
+    // EspressoTang: rcnt counts a PCLK after the READ it counts, so the
+    // controller's ready no longer reaches its 20 enables, pclk's worst path.
+    // r_last allows for the one not yet counted, from compares of registers.
+    reg          r_step = 1'b0;
+    wire         r_near0 = (rcnt == RLAST[R_LOG2-1:0] - 1'b1);
+`ifdef MUT_RCNT
+    wire         r_near1 = r_near0;
+`else
+    wire         r_near1 = (rcnt == RLAST[R_LOG2-1:0] - 2'd2);
+`endif
     task inc_rcnt;
         begin
-            rcnt <= rcnt + 1'b1;
-            r_last <= (rcnt == RLAST[R_LOG2-1:0] - 1'b1);
+            r_step <= 1'b1;
+            r_last <= r_step ? r_near1 : r_near0;
         end
     endtask
 
@@ -378,6 +388,10 @@ module ddr3_bist #(
             n_log <= 4'd0;
             retry_pend <= 1'b0;
         end
+
+        r_step <= 1'b0;
+        if (r_step)
+            rcnt <= rcnt + 1'b1;
 
         // the passes
         case (state)
@@ -514,8 +528,10 @@ module ddr3_bist #(
     always @(posedge pclk) begin
         if (wseed != (mpass ? seed ^ KINV : seed))
             $fatal(1, "FAIL  ddr3_bist: the write seed is not the pass's");
-        if (a_last != (cmd_addr == LAST) || r_last != (rcnt == RLAST[R_LOG2-1:0]))
+`ifndef MUT_RCNT                        // sim/tb_bist.v is to catch that one by its count
+        if (a_last != (cmd_addr == LAST) || r_last != (rcnt + r_step == RLAST[R_LOG2-1:0]))
             $fatal(1, "FAIL  ddr3_bist: a_last or r_last disagrees with its compare");
+`endif
         // lfsr_nx is a register standing in for xs_next(lfsr): it must be that
         // value at every edge, or a random pass would not walk the sequence
         // this module's coverage argument assumes

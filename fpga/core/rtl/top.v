@@ -132,7 +132,14 @@ module top (
     reg [2:0] pix_rs = 3'b111;
     always @(posedge pix_clk)
         pix_rs <= {pix_rs[1:0], !hdmi_lock};
-    wire pix_rst = pix_rs[2];
+    // Launched on the falling edge: pix_clk is on general routing and reaches
+    // some registers 2 ns after this one, which was a hold violation on the
+    // reset.  Every register still sees it on the same rising edge as before.
+    wire pix_rst;
+    vid_negff pix_rst_ff (.clk(pix_clk), .d(pix_rs[2]), .q(pix_rst));
+    // The sound packets' registers have logic on their reset, which half a
+    // clock is too short for, and which holds it long enough by itself.
+    wire pix_rst_full = pix_rs[2];
     wire core_rx, core_tx, soc_tx, cpu_run, x_rst;
     wire q_we;                                  // ahb_ddr3's crossing
     wire [3:0] q_waddr;
@@ -1368,7 +1375,7 @@ module top (
         .clk_pixel(pix_clk), .clk_pixel_x5(pix_clk5), .clk_audio(aud_clk),
         .audio_left(aud_l), .audio_right(aud_r),
         .audio_rate_48k(aud_rate_sync[1]),
-        .reset(pix_rst),
+        .reset(pix_rst), .reset_full(pix_rst_full),
         .rgb(vid_rgb),
         .tmds(vid_tmds), .tmds_clock(vid_tmds_clk),
         .cx(vid_cx), .cy(vid_cy));

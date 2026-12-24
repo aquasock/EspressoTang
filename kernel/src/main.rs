@@ -16,6 +16,7 @@ mod image;
 mod init;
 mod ktest;
 mod scheduler;
+mod screen;
 mod sd;
 mod selftest;
 mod soak;
@@ -38,6 +39,7 @@ extern "C" fn kernel_main() -> ! {
     selftest::run(false);
     scheduler::init();
     arch::timer::init();
+    screen::start();
     scheduler::spawn("init", init::run, 0, 0, scheduler::PRIO_DEFAULT).expect("init");
     scheduler::run()
 }
@@ -46,6 +48,6 @@ extern "C" fn kernel_main() -> ! {
 fn panic(info: &PanicInfo) -> ! {
     println!("\nKERNEL PANIC: {info}");
     println!("KERNEL STOPPED: back to the boot ROM");
-    console::flush();
+    console::finish();
     unsafe { arch::reboot_to_rom() }
 }

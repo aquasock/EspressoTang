@@ -101,9 +101,11 @@ module ahb_ram #(
 `ifdef MUT_SEQLINE
     wire seq_line = htrans == 2'b11;
 `else
-    wire wrap_line = (hburst == 3'b010 && hsize <= 3'd3) ||   // WRAP4
-                     (hburst == 3'b100 && hsize <= 3'd2) ||   // WRAP8
-                     (hburst == 3'b110 && hsize <= 3'd1);     // WRAP16
+    // HSIZE at most 3, 2 and 1, as bit tests: written as compares, Yosys may
+    // build them as carry chains, 1.6 ns at the head of HRDATA's path.
+    wire wrap_line = (hburst == 3'b010 && !hsize[2]) ||                      // WRAP4
+                     (hburst == 3'b100 && !hsize[2] && !(&hsize[1:0])) ||    // WRAP8
+                     (hburst == 3'b110 && !hsize[2] && !hsize[1]);           // WRAP16
     wire seq_line = htrans == 2'b11 && (haddr[4:0] != 5'd0 || wrap_line);
 `endif
     // a DDR3 read answered from the line buffer as it is accepted

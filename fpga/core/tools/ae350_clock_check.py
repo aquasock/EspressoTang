@@ -108,6 +108,14 @@ def main() -> int:
     AC = ("aud_", "packet_picker.", "packet_assembler.", "terc4_coding",
           "audio_clock_regeneration", "audio_sample_", "clk_audio_old",
           "vpix.even_mem", "vpix.odd_mem")
+    # EspressoTang: a hold violation needs its launching register to change at
+    # the edge the other one takes it.  These never do: a word of the FIFO is
+    # chosen by f_sel, which last moved clocks before (video_ddr3.v stops its
+    # simulation otherwise), and a sound packet is read from the half of the
+    # buffer not being written (sim/hdmi.sh).  Only these pairs, D pins only.
+    STILL = ((r"^vpix\.f_sel_DFF", r"^vpix\.wd_DFF\w*\.D$"),
+             (r"packet_picker\.audio_sample_word_buffer\[[01]\]_DFF",
+              r"packet_picker\.audio_sample_packet\.audio_sample_word_DFF\w*\.D$"))
     log = os.path.join(os.path.dirname(args.routed), "nextpnr.log")
     if os.path.exists(log):
         blocks, cur = [], None
@@ -121,8 +129,15 @@ def main() -> int:
                         cur.append(line)
                     elif not line.strip():
                         cur = None
-        hits = []
+        hits, excused = [], 0
         for blk in blocks:
+            launch = next((l.split("Source", 1)[1].strip() for l in blk
+                           if "clk-to-q" in l and "Source" in l), "")
+            end_pin = next((l.split("Source", 1)[1].strip() for l in blk
+                            if " hold " in l and "Source" in l), "")
+            if any(re.search(a, launch) and re.search(b, end_pin) for a, b in STILL):
+                excused += 1
+                continue
             # The endpoint is the hold line's own source, and the block's start
             # and end registers are checked too: a -1.18 ns clock skew into
             # aud_clk's flop shows up as a hold on aud_clk.D whose source is
@@ -138,6 +153,14 @@ def main() -> int:
             hits.append(f"{slack} ns on {end}")
         if hits:
             bad.append("audio-chain hold violations: " + "; ".join(hits[:4]))
+        # Added for EspressoTang: no hold violation anywhere.  The log lists
+        # the ten worst, so the count comes from its heading.
+        with open(log, errors="replace") as f:
+            holds = re.findall(r"Info: (\d+) Hold/min time violation", f.read())
+        left = int(holds[-1]) - excused if holds else 0
+        if left:
+            bad.append(f"{left} hold violations")
+        print(f"hold violations: {left}, and {excused} from registers that are still when read")
         print(f"audio-chain holds: {len(hits)}"
               + ("" if hits else " (none)"))
     else:

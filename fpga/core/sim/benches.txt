@@ -9,3 +9,8 @@ sd_gate1     PASS    -DONLY=1 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.
 sd_gate2     PASS    -DONLY=2 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
 sd_gate3     PASS    -DONLY=3 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
 sd_gate4     PASS    -DONLY=4 tb_exts_sd.v @OUT@/exts_sd_syn.v ../rtl/sd_buffer.v @CELLS_SIM@
+relay        PASS    tb_ahb_relay.sv ../rtl/ahb_relay.v ../rtl/i2s_out.sv
+relay_mut_rd FAIL    -DMUTANT_READY tb_ahb_relay.sv ../rtl/ahb_relay.v ../rtl/i2s_out.sv
+relay_mut_er FAIL    -DMUTANT_RESP tb_ahb_relay.sv ../rtl/ahb_relay.v ../rtl/i2s_out.sv
+bist         PASS    tb_bist.v ../rtl/ddr3_bist.v
+bist_mut_cnt FAIL    -DMUT_RCNT tb_bist.v ../rtl/ddr3_bist.v

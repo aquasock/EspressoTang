@@ -244,6 +244,12 @@ module vid_pix #(
     // ---- the fill ----
     reg [3:0]  wg_s1 = 4'd0, wg_s2 = 4'd0;
     reg [3:0]  f_r = 4'd0;                  // the read pointer, binary
+    // f_r's low bits a clock later, to choose the word.  A pop is followed by
+    // at least four clocks without one, so it is right by the next, and it
+    // does not move at the edge that takes the word, which f_r does: the
+    // 256 bits' most common hold violation then has nothing to race with.
+    // tools/ae350_clock_check.py relies on that, and the check below holds it.
+    (* keep *) reg [2:0] f_sel = 3'd0;
     wire       f_any = (b2g(f_r) != wg_s2);
     reg        filling = 1'b0;
     reg [1:0]  done = 2'b00;                // line buffer b holds a whole line
@@ -349,6 +355,18 @@ module vid_pix #(
     wire [8:0] sy2 = ny[9:1];                   // the 2x scale's source line
 `endif
 
+    // BASE, its toggle and the transmitter's line, launched on the falling
+    // edge as ram_in is: these registers feed others directly or nearly so,
+    // and were pix_clk's most common hold violations after routing.
+    wire [2:1]  bt_n;
+    wire [24:0] base_pend_n;
+    wire [9:0]  cy_n;
+    wire        wv_n;
+    wire [7:0]  words_in_n;
+    vid_negff #(.W(2 + 25 + 10 + 1 + 8)) early (
+        .clk(pix_clk), .d({bt_s[2:1], base_pend, cy_in, wv, words_in}),
+        .q({bt_n, base_pend_n, cy_n, wv_n, words_in_n}));
+
     // display pipeline: stage 1 has the buffers' outputs, stage 2 the pixel
     reg        de1 = 1'b0, hs1 = 1'b0, vs1 = 1'b0, odd1 = 1'b0, on1 = 1'b0;
 
@@ -366,7 +384,7 @@ module vid_pix #(
             pal_wd <= pal_data[23:0];
             pal_ack <= pt_s[1];
         end
-        if (bt_s[2] ^ bt_s[1]) begin
+        if (bt_n[2] ^ bt_n[1]) begin
             base_pend <= base_line;
             pend <= 1'b1;
         end
@@ -375,10 +393,10 @@ module vid_pix #(
         // the next line and frame as its counters do
         if (cx_in >= LEAD_WRAP) begin
             cx <= cx_in - LEAD_WRAP;
-            cy <= (cy_in == V_TOTAL - 1) ? 10'd0 : cy_in + 1'b1;
+            cy <= (cy_n == V_TOTAL - 1) ? 10'd0 : cy_n + 1'b1;
         end else begin
             cx <= cx_in + LEAD;
-            cy <= cy_in;
+            cy <= cy_n;
         end
 
         if (line_start && cy == V_ACTIVE) begin     // the first blank line
@@ -386,10 +404,10 @@ module vid_pix #(
             in_vbl <= 1'b1;
             m8_cur <= m8_s[1];
             m2_cur <= m2_s[1];
-            if (pend || (bt_s[2] ^ bt_s[1])) begin
-                base_cur <= (bt_s[2] ^ bt_s[1]) ? base_line : base_pend;
+            if (pend || (bt_n[2] ^ bt_n[1])) begin
+                base_cur <= (bt_n[2] ^ bt_n[1]) ? base_line : base_pend_n;
                 pend <= 1'b0;
-                base_ack <= bt_s[1];
+                base_ack <= bt_n[1];
             end
         end
         if (line_start && cy == 10'd0)
@@ -447,9 +465,11 @@ module vid_pix #(
         s2_m8 <= s1_m8;
         s2_e <= s1_e;
         s2_o <= s1_o;
-        if (wv) begin
+        // wsub only matters while wv is up, and starts each word at 0
+        wsub <= (!wv_n || pair_last) ? 6'd0 : wsub + 1'b1;
+        if (wv_n)
             wptr <= wptr + 1'b1;
-            wsub <= wsub + 1'b1;
+        if (wv) begin
             if (pair_last) begin
                 wv <= 1'b0;
                 // done two clocks before the last pair is written: no buffer
@@ -461,13 +481,23 @@ module vid_pix #(
             end
         end
         if (pop) begin
-            wd <= f_mem[256*f_r[2:0] +: 256];
+            wd <= f_mem[256*f_sel +: 256];
             wv <= 1'b1;
-            wsub <= 6'd0;
-            words_in <= words_in + 1'b1;
+            words_in <= words_in_n + 1'b1;
             f_r <= f_r + 1'b1;
             f_rg <= b2g(f_r + 1'b1);
         end
+
+        f_sel <= f_r[2:0];
+`ifdef MUT_SEL
+        f_sel <= f_r[2:0] - 1'b1;
+`endif
+`ifndef SYNTHESIS
+        if (pop && f_sel != f_r[2:0]) begin
+            $display("FAIL  vid_pix: a word was taken as its select moved");
+            $finish;
+        end
+`endif
 
         // display: the buffers' outputs are in even_q/odd_q from the RAM
         // block below; choose the half

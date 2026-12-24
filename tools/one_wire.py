@@ -168,7 +168,8 @@ class Shell:
     def finish(self, seconds=30):
         """Wait for the command's end; return its status and output."""
         text = self.wait(rb"status=-?\d+\r?\n", seconds)
-        self.wait(PROMPT, 5)
+        # Not at the end of what is there: the kernel may have spoken since.
+        self.wait(rb"[#$] \x1b\[0m", 5)
         body, status = text.rsplit("status=", 1)
         # What follows the echoed command line.
         return int(status), body.split("status=$?", 1)[-1]

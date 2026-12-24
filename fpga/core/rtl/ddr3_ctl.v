@@ -338,6 +338,16 @@ module ddr3_ctl #(
                          (f_out && !f_in) ? dec3w(fq_n) : fq_n;
     wire [1:0] fq_r_nx = rst ? 2'd0 : f_out ? inc2w(fq_r) : fq_r;
 
+    // head_br's next value for each case of f_out, made from registers and the
+    // port, so that f_out, which comes late, only chooses (EspressoTang)
+    wire [1:0] fq_r_1 = inc2w(fq_r);
+    wire [17:0] head_br_0 = (f_in && fq_w == fq_r) ? cmd_addr[24:7] : fq_br[fq_r];
+`ifdef MUT_HEAD
+    wire [17:0] head_br_1 = fq_br[fq_r_1];
+`else
+    wire [17:0] head_br_1 = (f_in && fq_w == fq_r_1) ? cmd_addr[24:7] : fq_br[fq_r_1];
+`endif
+
     // bank k's open flag and row after this edge, as the plan going out and
     // a reset set them below
     function nx_open(input integer kb);
@@ -398,7 +408,7 @@ module ddr3_ctl #(
             nxt_v <= 1'b0;
         fq_n <= (f_in && !f_out) ? inc3w(fq_n) : (f_out && !f_in) ? dec3w(fq_n) : fq_n;
         rdy <= !fq_n_nx[2] && !(fq_n_nx[1] && fq_n_nx[0]);
-        head_br <= (f_in && fq_w == fq_r_nx) ? cmd_addr[24:7] : fq_br[fq_r_nx];
+        head_br <= f_out ? head_br_1 : head_br_0;
 
         // the row compares of the next PCLK's registers (see m_n_r)
         // Every compare is made from registers: the plan's row and each

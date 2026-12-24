@@ -4,9 +4,9 @@ EspressoOS, a Unix-like operating system in `no_std` Rust, for the Sipeed Tang
 Console 138K.
 
 **Status: the board starts by itself, the core from its flash and the kernel from
-the SD card. `sh` and some forty small programs run on the AE350 over the USB
-serial console. The card's FAT32 volume is at `/sd`, and `/root` and `/etc` are
-kept on it. No HDMI or input devices yet.**
+the SD card. `sh` and some forty small programs run on the AE350, with the
+console on HDMI and over USB. The card's FAT32 volume is at `/sd`, and `/root` and
+`/etc` are kept on it. No input devices yet: typing comes over USB.**
 
 ## The design
 
@@ -42,8 +42,8 @@ The kernel source is
 4. `sh` runs with pipes, `/dev`, `/proc` and a RAM filesystem.
 
 It is done, and so are an SD card controller in the FPGA and the card's FAT32
-volume, with files and settings on it. Next, in order: starting without a PC;
-the console on HDMI; the I2C controller and clock; then Bluetooth through the
+volume, with files and settings on it, starting without a PC, and the console on
+HDMI. Next, in order: the I2C controller and clock; then Bluetooth through the
 BL616.
 
 ## Building and running
@@ -51,9 +51,9 @@ BL616.
 `make` builds `userland/` and then the kernel, which carries the programs and
 unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
 
-`fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9` builds the FPGA core, one
-placement for each seed, in about an hour. It needs TinyVCMI and Tang-Build beside
-this repository. Use a seed reported as PASS; with seeds 1 to 9 that was seed 3.
+`fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9 10 11 12` builds the FPGA
+core, one placement for each seed, in about an hour. It needs TinyVCMI and
+Tang-Build beside this repository. Use a seed reported as PASS; with seeds 1 to 12 that was seed 8.
 The board runs from either USB-C port. The power port's data lines go to the
 FPGA; the OTG port's go to the BL616, which is Sipeed's USB debugger when a PC is
 there. The BL616 must hold no firmware that takes the SD card, as TinyTang and
@@ -73,7 +73,13 @@ built and has it write itself there, keeping the last one as `kernel.old`; or co
 the ROM waits for the PC. `tools/load_core.sh --hold` makes it wait from the start.
 
 `make run` loads the kernel from the PC, whatever is running, and stays as the
-console. `make console` joins a kernel that is already running. Ctrl-] leaves; Ctrl-\ three times sends the board back to its boot ROM.
+console. `make console` joins a kernel that is already running. Ctrl-] leaves;
+Ctrl-\ three times sends the board back to its boot ROM.
+
+The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
+the Lumen font at twice its size, with colours and no history. A crash's last words
+stay on it. Programs are told its size, so a USB terminal of another width shows
+long lines being edited wrongly.
 
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on
 the board in about a minute. `tools/sd_test.py` tests the SD card driver, with the
@@ -86,7 +92,11 @@ Linux and `fsck.fat`, with power cuts in the middle of writes.
 `tests/elf` (`cargo run --release` there) tests the program loader on the PC.
 `tools/start_test.py <core.fs>` tests how the board starts by itself, and on the
 PC `tests/boot/run.py` tests the boot ROM's side of the card and
-`fpga/core/sim/hand_over.sh` the start of the processor.
+`fpga/core/sim/hand_over.sh` the start of the processor. `fpga/core/sim/hdmi.sh`
+compares the HDMI transmitter with the one it came from.
+`tests/screen/run.py` compares the screen's terminal with pyte on the PC, and
+`tools/line_test.py` types at the board's prompt over lines that wrap; both need
+pyte (`pip install pyte`).
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

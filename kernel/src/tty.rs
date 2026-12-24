@@ -1,4 +1,4 @@
-//! The console terminal, on the UART.
+//! The console terminal, on the UART and the screen.
 //!
 //! The requests and the meaning of the foreground group are EspressoWatch's
 //! (kernel/src/session.rs): with none, the shell owns the terminal, edits its
@@ -12,7 +12,7 @@ use crate::arch::sync::Mutex;
 use crate::prelude::*;
 use crate::scheduler::{self, process, task::Tid};
 use crate::vfs::{Inode, InodeKind};
-use crate::{arch, console};
+use crate::{arch, console, screen};
 
 const TC_RAW: u32 = 0x7001;
 const TC_WINSIZE: u32 = 0x7002;
@@ -238,8 +238,8 @@ impl Inode for Console {
     fn ioctl(&self, cmd: u32, arg: usize) -> KResult<usize> {
         match cmd {
             TC_RAW => TTY.lock().raw = arg != 0,
-            // Unknown: nothing on a serial line says how large the far end is.
-            TC_WINSIZE => {}
+            // The screen's. Nothing says how large a serial line's far end is.
+            TC_WINSIZE => return Ok(screen::ROWS << 16 | screen::COLS),
             TC_ISATTY => return Ok(1),
             TC_SETPGRP => set_foreground(arg as u32),
             TC_GETPGRP => return Ok(TTY.lock().foreground as usize),

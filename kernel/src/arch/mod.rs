@@ -28,6 +28,12 @@ macro_rules! csr_read {
 }
 pub(crate) use csr_read;
 
+/// Put what the D-cache holds into the DDR3, where the FPGA reads it.
+pub fn write_back_cache() {
+    const L1D_WBINVAL_ALL: usize = 6;
+    unsafe { core::arch::asm!("fence", "csrw 0x7cc, {0}", "fence", in(reg) L1D_WBINVAL_ALL, options(nostack)) };
+}
+
 /// The machine timer, 64 bits read as two halves that agree.
 pub fn mtime() -> u64 {
     let low = PLMT as *const u32;

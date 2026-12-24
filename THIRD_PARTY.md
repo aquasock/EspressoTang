@@ -56,15 +56,120 @@ them, are too. Several of them came to TinyVCMI from TinyNES (`f0f8501` and
 `7013393`) and TinyExult (`5983891`), as their headers say.
 
 Changed here: `rtl/ae350_sys.sv` and `rtl/top.v` (the SD card added, the blitter
-left out), `top.cst`, `build.sh`, `boot/Makefile`, `tools/ae350_place.py` and
+left out), and for the clocks `rtl/ahb_ram.sv`, `rtl/ddr3_bist.v`,
+`rtl/ddr3_ctl.v`, `rtl/video_ddr3.v`, `rtl/wr_core.v` and `rtl/hdmi/`; `top.cst`,
+`build.sh`, `boot/Makefile`, `tools/ae350_place.py`, `tools/reuse_place.py` and
 `tools/ae350_clock_check.py`.
 
-`rtl/exts_sd.sv`, `rtl/sd_host.v`, `rtl/sd_buffer.v` and `sim/` are this
-project's own, GPL-3.0-or-later.
+`rtl/exts_sd.sv`, `rtl/sd_host.v`, `rtl/sd_buffer.v`, `rtl/ahb_relay.v`,
+`tools/half_cycle_check.py` and `sim/` are this project's own; each file names its
+licence, GPL-3.0-only or GPL-3.0-or-later.
 
 ## hdl-util's HDMI transmitter (MIT)
 
 `fpga/core/rtl/hdmi/`, Copyright (c) 2019 Sameer Puri, from
 <https://github.com/hdl-util/hdmi> through TinyNES, TinyExult and TinyVCMI. Its
 licence is `fpga/core/rtl/hdmi/LICENSE-MIT`. `hdmi_silent.sv` there is TinyNES's,
-GPL-3.0-only.
+GPL-3.0-only. `hdmi.sv` was changed here, for the pixel clock's timing.
+
+## Lumen typeface (SIL OFL 1.1)
+
+The screen's font, `kernel/src/screen/lumen.rs`, is a bitmap table derived from the
+Lumen typeface, a 5x7 dot-matrix face by Ahmed Nader, published through Podzi Font
+Studio. It is EspressoWatch's `font_lumen.rs`, unchanged: a Modified Version in the
+OFL's sense, a change of format. It stays under the OFL; the code that draws it is
+under the GPL. No Reserved Font Name is declared.
+
+Source: <https://fontstudio.podzi.app/fonts/lumen/>, `lumen-variable.ttf` 1.000,
+SHA-256 `91b8bc1327b7b0b060a520c0c6debcc14dd47227a2a160a28301f1829947dd4c`
+
+Copyright 2026 The Lumen Project Authors. This Font Software is licensed under
+the SIL Open Font License, Version 1.1.
+
+```
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply to any
+document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may include
+source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical writer or
+other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of the Font Software, to use, study, copy, merge, embed, modify, redistribute,
+and sell modified and unmodified copies of the Font Software, subject to the
+following conditions:
+
+1) Neither the Font Software nor any of its individual components, in
+Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or in
+the appropriate machine-readable metadata fields within text or binary
+files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any Modified
+Version, except to acknowledge the contribution(s) of the Copyright
+Holder(s) and the Author(s) or with their explicit written permission.
+
+5) The Font Software, modified or unmodified, in part or in whole, must be
+distributed entirely under this license, and must not be distributed under
+any other license. The requirement for fonts to remain under this license
+does not apply to any document created using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT,
+TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL,
+INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE
+THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+The box and arrow glyphs in `kernel/src/screen/boxes.rs` and `arrows.rs` are
+EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.

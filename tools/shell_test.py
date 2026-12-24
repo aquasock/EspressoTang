@@ -80,7 +80,7 @@ def main():
     expect("seq 1 20000 | cat | cat | grep 7 | wc -l", 0,
            str(sum("7" in str(n) for n in range(1, 20001))))
     expect("yes | head -n 1000 | wc -l", 0, "1000")
-    expect("seq 1 100000 | cat | wc", 0, r"100000\s+100000\s+588895")
+    expect("seq 1 100000 | cat | wc", 0, r"100000\s+100000\s+588895", 20)
     expect("seq 1 20000 | true", 0, "")
     expect("cat /bin/sh | cat > /tmp/s; wc -c /tmp/s /bin/sh", 0)
     expect("echo 'echo script $1' > /tmp/x; sh /tmp/x arg", 0, "script arg")

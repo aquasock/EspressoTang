@@ -532,6 +532,10 @@ module wr_core #(
     reg [15:0] ist = 16'd1 << I_IDLE;
     reg [15:0] wnx = 16'd1 << I_IDLE;
     reg [16:0] itimer = 17'd0;
+    // itimer == 4, 16, 20000 and 50000, registered with it (EspressoTang):
+    // compared where the start-up's states branch on them they led pclk's
+    // worst path, through istate into wnx
+    reg        it_4 = 1'b0, it_16 = 1'b0, it_20000 = 1'b0, it_50000 = 1'b0;
     reg [16:0] wcount = 17'd0;
     reg [1:0] mr_idx = 2'd0;
     reg [2:0] mode = M_IDLE;
@@ -853,6 +857,14 @@ module wr_core #(
         if (fill_wr)                    // a PCLK after its word
             issue(C_WR, fill_wr_b, {6'd0, fill_wr_c, 3'b000});
         itimer <= itimer + 17'd1;
+        it_4 <= (itimer == 17'd3);
+        it_16 <= (itimer == 17'd15);
+`ifdef MUT_ITIMER
+        it_20000 <= (itimer == 17'd20000);
+`else
+        it_20000 <= (itimer == 17'd19999);
+`endif
+        it_50000 <= (itimer == 17'd49999);
         rmove <= rmove_pulse ? mask_p2 : 4'b0000;
         rc_issue <= 1'b0;
         read_pipe <= {read_pipe[7:0], 1'b0};
@@ -879,13 +891,13 @@ module wr_core #(
         calib <= (calib_cnt != 2'd0) ? calib_p2 : 32'd0;
         rd_hist <= {rd_hist[14:0], mode == M_READ && g_now};
 
-        if (rload_pulse || (ist[I_IDLE] && ready_pc && itimer == 17'd4))
+        if (rload_pulse || (ist[I_IDLE] && ready_pc && it_4))
             rload_cnt <= 4'd8;
         else if (rload_cnt != 4'd0)
             rload_cnt <= rload_cnt - 4'd1;
         rloadn <= (rload_cnt == 4'd0);
 
-        if (wload_pulse || (ist[I_IDLE] && ready_pc && itimer == 17'd4))
+        if (wload_pulse || (ist[I_IDLE] && ready_pc && it_4))
             wload_cnt <= 4'd8;
         else if (wload_cnt != 4'd0)
             wload_cnt <= wload_cnt - 4'd1;
@@ -899,6 +911,7 @@ module wr_core #(
         if (!ready_pc) begin
             set_ist(I_IDLE);
             itimer <= 17'd0;
+            {it_4, it_16, it_20000, it_50000} <= 4'd0;
             ddr_reset_n <= 1'b0;
             cke <= 1'b0;
             odt <= 1'b0;
@@ -910,16 +923,16 @@ module wr_core #(
             read_active <= 1'b1;
         end else begin
             (* parallel_case *) case (1'b1)
-                ist[I_IDLE]: if (itimer == 17'd16) begin
+                ist[I_IDLE]: if (it_16) begin
                     set_ist(I_RESET);
                     itimer <= 17'd0;
                 end
-                ist[I_RESET]: if (itimer == 17'd20000) begin        // 200 us
+                ist[I_RESET]: if (it_20000) begin        // 200 us
                     ddr_reset_n <= 1'b1;
                     set_ist(I_CKE);
                     itimer <= 17'd0;
                 end
-                ist[I_CKE]: if (itimer == 17'd50000) begin          // 500 us
+                ist[I_CKE]: if (it_50000) begin          // 500 us
                     cke <= 1'b1;
                     mr_idx <= 2'd0;
                     pause(17'd32, I_MR);                        // 320 ns
@@ -2071,9 +2084,13 @@ module wr_core #(
     end
 `ifndef SYNTHESIS
     // the one-hot shadows must equal their binary registers at every edge
-    always @(posedge pclk)
+    always @(posedge pclk) begin
+        if ({it_4, it_16, it_20000, it_50000} !=
+            {itimer == 17'd4, itimer == 17'd16, itimer == 17'd20000, itimer == 17'd50000})
+            $fatal(1, "FAIL  wr_core: a timer flag disagrees with itimer");
         if (ist != (16'd1 << istate) || wnx != (16'd1 << wnext) || sn != (16'd1 << step_no))
             $fatal(1, "FAIL  wr_core: a one-hot state shadow disagrees with its register");
+    end
     // every command goes out with the bank and address issue() was given; a
     // REFRESH's are don't-care, and so is the bank of a PRECHARGE with A10
     // (every bank) and of a ZQCL

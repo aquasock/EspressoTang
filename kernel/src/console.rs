@@ -1,8 +1,9 @@
-//! The UART console: the FPGA's registers at 0xE8000000, polled.
+//! The console: the UART, the FPGA's registers at 0xE8000000, polled, and the
+//! screen, which shows the same.
 
 use core::fmt::{self, Write};
 
-use crate::arch::interrupts;
+use crate::{arch::interrupts, screen};
 
 const DATA: *mut u32 = 0xE800_0000 as *mut u32;
 const STATUS: *mut u32 = 0xE800_0004 as *mut u32;
@@ -19,9 +20,11 @@ fn put(byte: u8) {
     }
 }
 
-/// Wait until the last byte has left the pin.
-pub fn flush() {
+/// Before the kernel stops: wait until the last byte has left the pin, and
+/// have the screen show it all.
+pub fn finish() {
     while unsafe { STATUS.read_volatile() } & TX_IDLE == 0 {}
+    screen::show_last();
 }
 
 pub fn read_byte() -> Option<u8> {
@@ -30,18 +33,22 @@ pub fn read_byte() -> Option<u8> {
 }
 
 pub fn write_bytes(bytes: &[u8]) {
-    interrupts::critical_section(|| bytes.iter().for_each(|&b| put(b)));
+    interrupts::critical_section(|| {
+        bytes.iter().for_each(|&b| put(b));
+        screen::write(bytes);
+    });
 }
 
-struct Uart;
+struct Console;
 
-impl Write for Uart {
+impl Write for Console {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        for byte in s.bytes() {
-            if byte == b'\n' {
-                put(b'\r');
+        for line in s.split_inclusive('\n') {
+            let text = line.strip_suffix('\n');
+            write_bytes(text.unwrap_or(line).as_bytes());
+            if text.is_some() {
+                write_bytes(b"\r\n");
             }
-            put(byte);
         }
         Ok(())
     }
@@ -51,7 +58,7 @@ impl Write for Uart {
 /// trap report must get out whatever was interrupted.
 pub fn write(args: fmt::Arguments) {
     interrupts::critical_section(|| {
-        let _ = Uart.write_fmt(args);
+        let _ = Console.write_fmt(args);
     });
 }
 

@@ -6,9 +6,9 @@ use crate::arch::sync::Mutex;
 use crate::prelude::*;
 use crate::scheduler::{self, PRIO_DEFAULT};
 use crate::vfs::devfs::Device;
-use crate::{arch, console, sd, selftest, soak};
+use crate::{arch, console, screen, sd, selftest, soak};
 
-const HELP: &str = "selftest | soak [seconds] | overflow | illegal | nested | panic | rom\n\
+const HELP: &str = "selftest | soak [seconds] | screen | overflow | illegal | nested | panic | rom\n\
     sd start | sd dump <sector> | sd read <sector> <count> | sd scratch <sector> <count>\n";
 
 pub struct KTest;
@@ -22,7 +22,7 @@ static SD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 pub fn back_to_rom() -> ! {
     arch::interrupts::disable();
     println!("\nback to the boot ROM");
-    console::flush();
+    console::finish();
     unsafe { arch::reboot_to_rom() }
 }
 
@@ -55,6 +55,7 @@ impl Device for KTest {
                     soak::run(s as u32)
                 }, seconds.map_err(|_| KError::InvalidArgument)?)
             }
+            Some("screen") => (|_| screen::report(), 0),
             Some("overflow") => (|_| soak::overflow(), 0),
             Some("illegal") => (|_| unsafe { core::arch::asm!("unimp") }, 0),
             // As if a trap were being handled already.

@@ -147,10 +147,9 @@ fn putln(s: &[u8]) {
         }
     }
     // A newline ends whatever the line editor was tracking. Any redraw after this
-    // starts at the cursor's own row, so the count of rows the previous render
-    // occupied is no longer true and must not be used to move up.
+    // starts at the cursor's own row and must not move up.
     unsafe {
-        TERM_PREV_ROWS = 0;
+        TERM_ROW = 0;
     }
 }
 
@@ -1734,11 +1733,11 @@ static mut TERM_COLS: usize = 0;
 /// correct than once per render.
 static mut TERM_PROMPT_W: usize = 0;
 
-/// Rows the previous render occupied, or 0 when there is nothing to move up over.
+/// The line's row the cursor is on, 0 being the prompt's. What a redraw goes up
+/// by to start over.
 ///
-/// Reset by every newline: once a line is committed, the cursor is wherever the
-/// newline left it and the old row count describes nothing on screen.
-static mut TERM_PREV_ROWS: usize = 0;
+/// Reset by every newline: the next line starts where the cursor then is.
+static mut TERM_ROW: usize = 0;
 
 fn prompt_bytes(out: &mut [u8]) -> usize {
     let mut cwd = [0u8; PATH_MAX];
@@ -1817,68 +1816,68 @@ fn rows_used(cells: usize, cols: usize) -> usize {
     (cells + cols - 1) / cols
 }
 
-/// Records how many rows the screen now shows for a line of `len` bytes.
+/// Row and column of the cursor in a line of `len` bytes edited at `pos`.
 ///
-/// Both render paths have to call this, and the reason is the bug this comment
-/// replaces. Typing at the end of the line takes a fast path that writes the
-/// single character straight to the terminal instead of redrawing the line --
-/// cheaper, and worth keeping on a 240 MHz core. But the terminal still moved its
-/// cursor, and may still have wrapped, so the row count changed underneath. With
-/// the fast path not updating it, `TERM_PREV_ROWS` described a render that had
-/// already been overwritten: the next backspace moved up by one row too few, the
-/// line ended up one row higher, and repeating type-then-backspace at the wrap
-/// boundary walked the previous entries up the screen a row at a time.
-fn note_rows(len: usize, cols: usize) {
-    unsafe {
-        if cols == 0 {
-            // No width means no wrap accounting: a redraw cannot know which row it
-            // started on, so it must not try to move up.
-            TERM_PREV_ROWS = 0;
-            return;
-        }
-        TERM_PREV_ROWS = rows_used(TERM_PROMPT_W + len, cols);
+/// At the end of a line that fills its last row the terminal has not wrapped
+/// yet: the cursor stays on that row until another character comes.
+fn cursor_cell(len: usize, pos: usize, cols: usize) -> (usize, usize) {
+    let cell = unsafe { TERM_PROMPT_W } + pos;
+    if pos == len {
+        let row = rows_used(cell, cols) - 1;
+        (row, cell - row * cols)
+    } else {
+        (cell / cols, cell % cols)
     }
 }
 
-fn redraw_line(buf: &[u8], len: usize, pos: usize) {
-    let mut scratch = [0u8; 384];
-    let mut o = 0;
-
-    // Move to the first row of what the previous render drew, before rewriting it.
-    //
-    // This is the only way to redraw a line that has wrapped. `\r` reaches column
-    // zero of the current physical row, so without an explicit cursor-up every
-    // redraw would begin one row lower and the prompt would walk down the screen --
-    // which is exactly what happened, and what the panel used to paper over by
-    // inferring a redraw from a bare `\r`. Now the shell says what it means.
-    //
-    // Going up by the *previous* count and not the new one is what lets a line get
-    // shorter: recalling a long command and then erasing it has to reclaim the rows
-    // the long one used. On the panel that is not erasure at all but the ring
-    // giving rows back, so stale text cannot survive underneath.
-    let cols = unsafe { TERM_COLS };
-    let up = unsafe { TERM_PREV_ROWS.saturating_sub(1) };
-    if cols > 0 && up > 0 {
-        let mut num_buf = [0u8; 16];
-        let nbytes = fmt_usize(up, &mut num_buf);
-        o += bcopy(&mut scratch, o, b"\x1b[");
-        o += bcopy(&mut scratch, o, nbytes);
-        o += bcopy(&mut scratch, o, b"A");
+/// Appends `CSI count final`, or nothing for a count of 0, which would mean 1.
+fn push_csi(out: &mut [u8], o: usize, count: usize, last: u8) -> usize {
+    if count == 0 {
+        return 0;
     }
-    o += bcopy(&mut scratch, o, b"\r");
+    let mut digits = [0u8; 16];
+    let digits = fmt_usize(count, &mut digits);
+    let mut n = bcopy(out, o, b"\x1b[");
+    n += bcopy(out, o + n, digits);
+    n + bcopy(out, o + n, &[last])
+}
+
+/// Draws the line again, whatever it was before.
+///
+/// `\r` alone reaches only the start of the cursor's own row, so a line that has
+/// wrapped starts over from `TERM_ROW` rows up. Everything from there down is
+/// erased before the line is written, not after: a line that became shorter may
+/// have left whole rows behind, and at the end of a full row an erase would be a
+/// guess, since terminals differ on whether it takes the last character.
+///
+/// Without a width there is no telling where a row ends, so then the line is
+/// taken for a single row.
+fn redraw_line(buf: &[u8], len: usize, pos: usize) {
+    let mut scratch = [0u8; LINE + 256];
+    let cols = unsafe { TERM_COLS };
+    let mut o = push_csi(&mut scratch, 0, unsafe { TERM_ROW }, b'A');
+    o += bcopy(&mut scratch, o, if cols > 0 { b"\r\x1b[J" } else { b"\r\x1b[K" });
     o += prompt_bytes(&mut scratch[o..]);
-    let chunk = len.min(LINE).min(scratch.len().saturating_sub(o + 24));
-    o += bcopy(&mut scratch, o, sub(buf, 0, chunk));
-    o += bcopy(&mut scratch, o, b"\x1b[K");
-    if pos < len {
-        let mut num_buf = [0u8; 16];
-        let bbytes = fmt_usize(len - pos, &mut num_buf);
-        o += bcopy(&mut scratch, o, b"\x1b[");
-        o += bcopy(&mut scratch, o, bbytes);
-        o += bcopy(&mut scratch, o, b"D");
+    o += bcopy(&mut scratch, o, sub(buf, 0, len));
+    if cols == 0 {
+        o += push_csi(&mut scratch, o, len - pos, b'D');
+    } else {
+        let (row, col) = cursor_cell(len, pos, cols);
+        if pos < len {
+            o += push_csi(&mut scratch, o, cursor_cell(len, len, cols).0 - row, b'A');
+            o += bcopy(&mut scratch, o, b"\r");
+            o += push_csi(&mut scratch, o, col, b'C');
+        }
+        unsafe { TERM_ROW = row };
     }
     puts(sub(&scratch, 0, o));
-    note_rows(len, cols);
+}
+
+/// Puts the cursor at the line's end, for what is printed after it.
+fn to_line_end(buf: &[u8], len: usize, pos: usize) {
+    if pos < len {
+        redraw_line(buf, len, len);
+    }
 }
 
 fn try_read_byte() -> Option<u8> {
@@ -1949,6 +1948,7 @@ fn handle_tab_completion(buf: &mut [u8], len: &mut usize, pos: &mut usize) {
                     first_kind = kind;
                 } else {
                     if count == 1 {
+                        to_line_end(buf, *len, *pos);
                         putln(b"");
                         puts(sub(&first_buf, 0, first_len));
                         puts(b"  ");
@@ -1996,7 +1996,7 @@ fn read_line(buf: &mut [u8]) -> usize {
             Winsize::Known(cols, _rows) => cols as usize,
             _ => 0,
         };
-        TERM_PREV_ROWS = 0;
+        TERM_ROW = 0;
         let mut pb = [0u8; 128];
         let pn = prompt_bytes(&mut pb);
         TERM_PROMPT_W = visible_width(sub(&pb, 0, pn));
@@ -2024,6 +2024,7 @@ fn read_line(buf: &mut [u8]) -> usize {
 
             match ch {
                 b'\n' | b'\r' => {
+                    to_line_end(buf, len, pos);
                     putln(b"");
                     return len;
                 }
@@ -2054,6 +2055,7 @@ fn read_line(buf: &mut [u8]) -> usize {
                 }
                 0x0c => {
                     puts(b"\x1b[2J\x1b[H");
+                    TERM_ROW = 0;
                     dirty = true;
                 }
                 0x04 => {
@@ -2067,6 +2069,7 @@ fn read_line(buf: &mut [u8]) -> usize {
                     }
                 }
                 0x03 => {
+                    to_line_end(buf, len, pos);
                     putln(b"^C");
                     len = 0;
                     pos = 0;
@@ -2129,10 +2132,10 @@ fn read_line(buf: &mut [u8]) -> usize {
                         len += 1;
                         pos += 1;
                         let _ = write(1, &[ch]);
-                        // The character was written without a redraw, but the
-                        // terminal's cursor moved and may have wrapped, so the row
-                        // count is stale the moment this returns. See `note_rows`.
-                        note_rows(len, unsafe { TERM_COLS });
+                        // It moved the cursor, and may have wrapped.
+                        if TERM_COLS > 0 {
+                            TERM_ROW = cursor_cell(len, pos, TERM_COLS).0;
+                        }
                     } else {
                         bshift(buf, pos, pos + 1, len - pos);
                         buf[pos] = ch;

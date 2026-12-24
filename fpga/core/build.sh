@@ -7,10 +7,12 @@
 #   build.sh OUT_DIR SEED...
 #
 # REUSE_FROM=<a seed's directory> starts from that build's placement, which
-# takes minutes instead of most of an hour. A seed is good when its last line
-# says PASS: every clock closed, the AE350's clock on its proven route, and
-# the DDR3 pins' settings equal to Gowin's own. Needs TinyVCMI and Tang-Build
-# beside this repository. Nothing here touches the board.
+# takes minutes instead of most of an hour. REUSE_ARGS="--release-name REGEX" or
+# "--release X0,Y0" keeps it but for one part, for a build that failed only
+# there. A seed is good when its last line says PASS: every clock closed, no hold
+# violation, the video's half-clock paths in time, the AE350's clock on its proven
+# route, and the DDR3 pins' settings equal to Gowin's own. Needs TinyVCMI and
+# Tang-Build beside this repository. Nothing here touches the board.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 vcmi=${TINYVCMI:-$(cd "$here/../../../TinyVCMI" && pwd)}
@@ -52,7 +54,7 @@ python3 "$here/tools/ddr3_boundary_check.py" ctrl.json || exit 1
 json=$out/ctrl.json
 if [[ -n ${REUSE_FROM:-} ]]; then
     python3 "$here/tools/reuse_place.py" "$REUSE_FROM" ctrl.json reuse.json \
-        --cst "$here/top.cst" --min-fraction "${REUSE_MIN:-0.7}" || exit 1
+        --cst "$here/top.cst" --min-fraction "${REUSE_MIN:-0.7}" ${REUSE_ARGS:-} || exit 1
     json=$out/reuse.json
 fi
 [[ -n ${SYNTH_ONLY:-} ]] && exit 0
@@ -61,9 +63,10 @@ export NPNR_GOWIN_CLK_FIRST=bus_clk
 one() {
     local s=$1 d=$out/s$1
     rm -rf "$d"; mkdir -p "$d"
-    "$nextpnr_himbaechel" --json "$json" --write "$d/ctrl-routed.json" --device "$gowin_device" \
+    TINYVCMI_STA_DUMP=$d/sta.json "$nextpnr_himbaechel" --json "$json" --write "$d/ctrl-routed.json" --device "$gowin_device" \
         --freq 50 --seed "$s" --vopt "cst=$here/top.cst" --sdc "$here/open.sdc" --timing-allow-fail \
-        --placer-heap-beta 0.7 --pre-place "$here/tools/ae350_place.py" >"$d/nextpnr.log" 2>&1 ||
+        --placer-heap-beta 0.7 --pre-place "$here/tools/ae350_place.py" \
+        --post-route "$vcmi/tools/ddr3_sta.py" >"$d/nextpnr.log" 2>&1 ||
         { echo "seed $s: FAIL nextpnr: $(grep -h ERROR "$d/nextpnr.log" | head -1)"; return; }
     grep -qE 'matched no objects|Cell .* not found' "$d/nextpnr.log" && { echo "seed $s: FAIL a constraint matched nothing"; return; }
     "$oss_suite/py3bin/python3" -m apycula.gowin_pack -d "$gowin_family" \
@@ -74,6 +77,8 @@ one() {
         { echo "seed $s: FAIL DDR3 settings"; return; }
     python3 "$here/tools/ae350_clock_check.py" "$d/ctrl-routed.json" >"$d/clocks.log" 2>&1 &&
         verdict=PASS || verdict="FAIL $(grep FAIL "$d/clocks.log" | tr '\n' ' ')"
+    python3 "$here/tools/half_cycle_check.py" "$d/sta.json" >"$d/half.log" 2>&1 ||
+        verdict="FAIL $(tail -1 "$d/half.log") ${verdict#PASS}"
     echo "seed $s: $verdict $(grep clocks: "$d/clocks.log") sha256 $(sha256sum <"$d/core.fs" | cut -c1-8)"
 }
 for s in "$@"; do one "$s" | tee "s$s.out" & done

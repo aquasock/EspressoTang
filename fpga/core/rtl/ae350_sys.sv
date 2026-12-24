@@ -341,7 +341,11 @@ module ae350_sys #(
     // work longer than the FIFO drains it, which is heard as a click.  Passed
     // here rather than in i2s_out.sv so that file stays TinyNES's, unchanged
     // (TinyExult AUDIO-004, core-log entry 21).
-    i2s_out #(.DEPTH_BITS(13)) sound (
+    wire [11:0] snd_addr;
+    wire        snd_sel, snd_write, snd_ready, snd_resp;
+    wire [2:0]  snd_size;
+    wire [31:0] snd_wdata, snd_rdata;
+    ahb_relay sound_relay (
         .clk(bus_clk),
         .resetn(resetn),
         .haddr(exts_addr[11:0]),
@@ -354,6 +358,28 @@ module ae350_sys #(
         .hrdata(audio_rdata),
         .hready(audio_ready),
         .hresp(audio_resp),
+        .s_haddr(snd_addr),
+        .s_hsel(snd_sel),
+        .s_hwrite(snd_write),
+        .s_hsize(snd_size),
+        .s_hwdata(snd_wdata),
+        .s_hrdata(snd_rdata),
+        .s_hready(snd_ready),
+        .s_hresp(snd_resp)
+    );
+    i2s_out #(.DEPTH_BITS(13)) sound (
+        .clk(bus_clk),
+        .resetn(resetn),
+        .haddr(snd_addr),
+        .htrans(2'b10),
+        .hsel(snd_sel),
+        .hwrite(snd_write),
+        .hsize(snd_size),
+        .hwdata(snd_wdata),
+        .hready_in(snd_ready),
+        .hrdata(snd_rdata),
+        .hready(snd_ready),
+        .hresp(snd_resp),
         .audio_toggle(aud_toggle),
         .audio_left(aud_left),
         .audio_right(aud_right),

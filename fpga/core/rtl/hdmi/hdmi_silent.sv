@@ -30,6 +30,8 @@ module hdmi_silent #(
     // drives it from its RATE register (core-log entry 30).
     input  wire        audio_rate_48k,
     input  wire        reset,
+    // the same reset with a whole clock to arrive in, for the packet picker
+    input  wire        reset_full,
     input  wire [23:0] rgb,
     output wire [2:0]  tmds,
     output wire        tmds_clock,
@@ -53,6 +55,7 @@ module hdmi_silent #(
         .clk_audio(clk_audio),
         .audio_rate_48k(audio_rate_48k),
         .reset(reset),
+        .reset_full(reset_full),
         .rgb(rgb),
         .audio_sample_word(audio_sample_word),
         .tmds(tmds),

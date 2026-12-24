@@ -4,7 +4,7 @@
 
 Taken from TinyExult's tools/reuse_place.py, which introduced it (its core-log
 entry 12 and .ai/core-reference.md TOOL-082, this repository's TOOL-082); the
-only change is the paths named in this docstring, the logic being unchanged.
+change then was the paths named in this docstring. EspressoTang added --release.
 
 nextpnr restores a cell's binding from the NEXTPNR_BEL attribute when it loads
 a design (common/kernel/basectx.cc, attributesToArchInfo), and its placers then
@@ -29,6 +29,12 @@ the patched placer (tools/nextpnr_reuse.patch) binds a cluster's remaining
 members beside its bound root, or releases the whole cluster, before it reads
 the design.  Without that patch nextpnr throws on a partially bound cluster,
 so this script is only usable with it.
+
+--release X0,Y0 leaves every cell the earlier build put at or beyond that
+column and row for the placer to place again: 140,55 is the video's pixel side
+beside the HDMI bank, so a build that failed only on pix_clk can keep the rest.
+--release-name REGEX does the same for the cells whose names it matches at
+their start.
 
 Coverage is printed and checked: below --min-fraction of the cells the placer
 owns, the difference between the two designs is too large for the earlier
@@ -80,7 +86,11 @@ def main():
     ap.add_argument("--cst", help="the .cst, to leave its cells alone")
     ap.add_argument("--min-fraction", type=float, default=0.95,
                     help="refuse below this share of placeable cells (default 0.95)")
+    ap.add_argument("--release", help="X0,Y0: place the cells from there up again")
+    ap.add_argument("--release-name", help="regex: place the cells it matches again")
     a = ap.parse_args()
+    by_name = re.compile(a.release_name) if a.release_name else None
+    corner = tuple(map(int, a.release.split(","))) if a.release else None
 
     pinned = cst_pinned(a.cst)
     source = cells_of(a.source)
@@ -94,7 +104,7 @@ def main():
         if bel:
             placed[name] = (cell["type"], bel)
 
-    candidates = reused = unsupported = mismatched = missing = 0
+    candidates = reused = unsupported = mismatched = missing = released = 0
     taken = set()
     for name, cell in new.items():
         if bel := cell.get("attributes", {}).get("NEXTPNR_BEL"):
@@ -119,6 +129,14 @@ def main():
         if bel in taken:
             mismatched += 1
             continue
+        if by_name and by_name.match(name):
+            released += 1
+            continue
+        if corner:
+            x, y = map(int, re.match(r"X(\d+)Y(\d+)/", bel).groups())
+            if x >= corner[0] and y >= corner[1]:
+                released += 1
+                continue
         taken.add(bel)
         cell.setdefault("attributes", {})["NEXTPNR_BEL"] = bel
         cell["attributes"]["BEL_STRENGTH"] = 5          # STRENGTH_USER
@@ -131,6 +149,9 @@ def main():
     print(f"reuse: {reused} of {candidates} placeable cells ({fraction:.4f}) from {a.source}")
     print(f"       {missing} not in the earlier build, {mismatched} type or bel clash, "
           f"{unsupported} on a bel the placer does not own")
+    if corner or by_name:
+        print(f"       {released} released to be placed again")
+        fraction = (reused + released) / candidates if candidates else 0.0
     if fraction < a.min_fraction:
         print(f"refused: {fraction:.4f} is below --min-fraction {a.min_fraction}; the two "
               f"designs differ too much for the earlier placement to be reused", file=sys.stderr)
