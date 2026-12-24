@@ -1,0 +1,21 @@
+// The FPGA side of the microSD switch (record BRD-001), and the one-wire UART.
+IO_LOC  "sys_clk" V22;
+IO_PORT "sys_clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC  "uart_rx" V14;
+IO_PORT "uart_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "uart_tx" U15;
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC  "sd_clk" V15;
+IO_PORT "sd_clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC  "sd_cmd" Y16;
+IO_PORT "sd_cmd" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "sd_dat[0]" AA15;
+IO_PORT "sd_dat[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "sd_dat[1]" AB15;
+IO_PORT "sd_dat[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "sd_dat[2]" W14;
+IO_PORT "sd_dat[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "sd_dat[3]" W15;
+IO_PORT "sd_dat[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "sd_detect" Y13;
+IO_PORT "sd_detect" IO_TYPE=LVCMOS33 PULL_MODE=UP;

@@ -1,0 +1,6 @@
+relay           PASS    tb_sd_relay.v sd_relay.v
+relay_mut_crc   FAIL    -DMUTANT_CRC tb_sd_relay.v sd_relay.v
+relay_mut_allow FAIL    -DMUTANT_ALLOW tb_sd_relay.v sd_relay.v
+uart            PASS    tb_uart.v uart.v
+%synth          sd_relay sd_relay.v | -nobram
+relay_gate      PASS    -DGATE tb_sd_relay.v @OUT@/sd_relay_syn.v @CELLS_SIM@
