@@ -80,6 +80,11 @@ pub trait Inode: Send + Sync {
 
     fn size(&self) -> u64;
 
+    /// On a volume that cannot be written.
+    fn read_only(&self) -> bool {
+        false
+    }
+
     fn inode_key(&self) -> (usize, u64) {
         (self as *const Self as *const () as usize, 0)
     }
@@ -223,6 +228,10 @@ pub trait FileSystem: Send + Sync {
     fn sync(&self) -> KResult<()>;
 
     fn stat(&self) -> FsStat;
+
+    fn read_only(&self) -> bool {
+        false
+    }
 
     fn rename(&self, _old_rel: &str, _new_rel: &str) -> KResult<()> {
         Err(KError::NotSupported)

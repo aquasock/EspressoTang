@@ -304,11 +304,12 @@ pub fn child_mounts(dir_path: &str) -> KResult<Vec<(String, InodeKind)>> {
     Ok(children)
 }
 
-pub fn list_mounts() -> Vec<(String, String)> {
+/// (path, kind, read-only) of each.
+pub fn list_mounts() -> Vec<(String, String, bool)> {
     use alloc::string::ToString;
     let mounts = MOUNTS.lock();
     mounts
         .iter()
-        .map(|m| (m.path.clone(), m.fs.name().to_string()))
+        .map(|m| (m.path.clone(), m.fs.name().to_string(), m.fs.read_only()))
         .collect()
 }

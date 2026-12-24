@@ -282,6 +282,10 @@ pub fn open(path: &str, flags: OpenFlags) -> KResult<Fd> {
         Err(e) => return Err(e),
     };
 
+    if flags.contains(OpenFlags::WRONLY) && inode.read_only() {
+        return Err(KError::ReadOnly);
+    }
+
     // A node that mints a new object per open replaces itself here. `/dev/ptmx` is
     // the only such node: each open must create its own pty pair, so the inode the
     // path resolves to is a factory and not the thing the fd will refer to.

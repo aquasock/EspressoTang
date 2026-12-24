@@ -2,11 +2,11 @@
 //! the console.
 
 use crate::arch::{context, interrupts};
-use crate::fs::{exec, procfs::ProcFs, ramfs::RamFs};
+use crate::fs::{exec, fat32::Fat32, procfs::ProcFs, ramfs::RamFs};
 use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::{self, FileSystem, OpenFlags};
-use crate::tty;
+use crate::{sd, tty};
 
 include!(concat!(env!("OUT_DIR"), "/programs.rs"));
 
@@ -40,11 +40,30 @@ fn set_up() -> KResult<()> {
     Ok(())
 }
 
+/// The SD card's volume at /sd, read-only. The system does without one.
+fn mount_card() {
+    let mounted = (|| {
+        let card = sd::start()?;
+        let volume = Fat32::open()?;
+        let size = volume.stat();
+        vfs::mkdir("/sd")?;
+        vfs::mount("/sd", unsize!(volume => dyn FileSystem))?;
+        Ok::<_, KError>((card, size))
+    })();
+    match mounted {
+        Ok((high_speed, size)) => println!("SD card at /sd, read-only: {} MB, {} free{}",
+            size.total_bytes / 1_000_000, (size.total_bytes - size.used_bytes) / 1_000_000,
+            if high_speed { ", high speed" } else { "" }),
+        Err(e) => println!("no SD card at /sd: {e:?}"),
+    }
+}
+
 pub fn run(_: usize) {
     process::register_process("init", scheduler::current(), false, None);
     set_up().expect("the root filesystem");
     println!("stack guard {}", if context::stack_guard_on() { "on" } else { "ABSENT" });
     println!("{} programs in /bin", PROGRAMS.len());
+    mount_card();
     loop {
         let shell = exec::prepare("/bin/sh", &["sh"], ENVIRONMENT)
             .and_then(|p| process::start("/bin/sh", p.loaded, PRIO_DEFAULT));

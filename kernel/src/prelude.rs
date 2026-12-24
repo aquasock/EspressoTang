@@ -63,6 +63,8 @@ pub enum KError {
     TableFull,
 
     Interrupted,
+
+    ReadOnly,
 }
 
 impl KError {
@@ -83,6 +85,7 @@ impl KError {
             KError::InvalidArgument => -22,
             KError::TableFull => -23,
             KError::NoSpace => -28,
+            KError::ReadOnly => -30,
             KError::NameTooLong => -36,
             KError::NotEmpty => -39,
             KError::WouldBlock => -11,

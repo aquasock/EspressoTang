@@ -4,9 +4,8 @@ EspressoOS, a Unix-like operating system in `no_std` Rust, for the Sipeed Tang
 Console 138K.
 
 **Status: `sh` and some forty small programs run on the AE350 over the USB serial
-console, from a RAM filesystem. The kernel can read and write the SD card, but no
-filesystem on it is mounted yet. No HDMI or input devices yet, and a PC has to
-load it.**
+console, from a RAM filesystem. The SD card's FAT32 volume is at `/sd`,
+read-only for now. No HDMI or input devices yet, and a PC has to load it.**
 
 ## The design
 
@@ -41,8 +40,8 @@ The kernel source is
 3. The machine timer switches between two tasks that never yield.
 4. `sh` runs with pipes, `/dev`, `/proc` and a RAM filesystem.
 
-It is done, and so is an SD card controller in the FPGA. Next, in order: the
-card's FAT32 volume at `/sd`, read-only and then writable; programs and settings on
+It is done, and so are an SD card controller in the FPGA and reading the card's
+FAT32 volume. Next, in order: writing to it; programs and settings on
 the card; starting without a PC; the console on HDMI; the I2C controller and
 clock; then Bluetooth through the BL616.
 
@@ -63,6 +62,8 @@ Ctrl-\ three times sends the board back to its boot ROM whatever is running.
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on
 the board in about a minute. `tools/sd_test.py` tests the SD card driver, with the
 test files on the card; it writes only to free sectors and puts them back.
+`tools/card_test.py` tests `/sd` from the shell. `tests/fat32/run.py` tests the
+FAT32 code on the PC, against volumes Linux writes.
 
 ## Project records
 

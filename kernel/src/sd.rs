@@ -51,20 +51,20 @@ const HIGH: u32 = 2 << 8 | 2;           // 37.5 MHz, half a bit later: the card
 /// R1's error bits.
 const CARD_ERRORS: u32 = 0xfdf9_8008;
 
-fn read(register: usize) -> u32 {
+fn get(register: usize) -> u32 {
     unsafe { ptr::read_volatile((BASE + 4 * register) as *const u32) }
 }
 
-fn write(register: usize, value: u32) {
+fn set(register: usize, value: u32) {
     unsafe { ptr::write_volatile((BASE + 4 * register) as *mut u32, value) }
 }
 
 /// Run one command; its response's argument.
 fn command(index: u32, arg: u32, flags: u32) -> KResult<u32> {
-    write(ARG, arg);
-    write(CMD, index | flags);
+    set(ARG, arg);
+    set(CMD, index | flags);
     let status = loop {
-        let status = read(STATUS);
+        let status = get(STATUS);
         if status & RUNNING == 0 {
             break status;
         }
@@ -77,7 +77,7 @@ fn command(index: u32, arg: u32, flags: u32) -> KResult<u32> {
         println!("sd: CMD{index} {arg:#010x}: host status {status:#x}");
         return Err(KError::IoError);
     }
-    Ok(read(RESP))
+    Ok(get(RESP))
 }
 
 /// A command whose response is the card's status.
@@ -100,11 +100,11 @@ pub struct Card {
 
 impl Card {
     pub fn start() -> KResult<Card> {
-        if read(ID) != NAME {
+        if get(ID) != NAME {
             return Err(KError::NotSupported);
         }
-        write(KEY, 0);
-        write(CLOCK, IDENTIFY);
+        set(KEY, 0);
+        set(CLOCK, IDENTIFY);
         command(0, 0, NO_RESPONSE | LEAD)?;
         if command(8, 0x1aa, SHORT)? & 0xfff != 0x1aa {
             return Err(KError::NotSupported);
@@ -124,13 +124,13 @@ impl Card {
         command(2, 0, LONG_RESPONSE)?;
         let rca = command(3, 0, SHORT)? & 0xffff_0000;
         command(9, rca, LONG_RESPONSE)?;
-        let csd = [read(LONG), read(LONG + 1), read(LONG + 2)];
+        let csd = [get(LONG), get(LONG + 1), get(LONG + 2)];
         if csd[0] >> 30 != 1 {
             return Err(KError::NotSupported);   // older than SDHC
         }
         let size = (csd[1] & 0x3f) << 16 | csd[2] >> 16;
         checked(7, rca, BUSY)?;
-        write(CLOCK, DEFAULT);
+        set(CLOCK, DEFAULT);
         checked(55, rca, 0)?;
         checked(6, 2, 0)?;                      // ACMD6: four data lines
         let mut card = Card {
@@ -149,15 +149,15 @@ impl Card {
         let mut after = [0; SECTOR];
         self.read(0, &mut before)?;
         checked(6, 0x80ff_fff1, IN | WIDE | BYTES_64)?;
-        write(PTR, 4);
-        if read(DATA) & 0xf != 1 {              // byte 16: what group 1 now is
+        set(PTR, 4);
+        if get(DATA) & 0xf != 1 {              // byte 16: what group 1 now is
             return Ok(false);
         }
-        write(CLOCK, HIGH);
+        set(CLOCK, HIGH);
         if self.read(0, &mut after).is_ok() && before == after {
             return Ok(true);
         }
-        write(CLOCK, DEFAULT);
+        set(CLOCK, DEFAULT);
         self.read(0, &mut after)?;
         Ok(false)
     }
@@ -193,9 +193,9 @@ impl Card {
                 moved?;
                 stopped?;
             }
-            write(PTR, 0);
+            set(PTR, 0);
             for word in part.chunks_exact_mut(4) {
-                word.copy_from_slice(&read(DATA).to_le_bytes());
+                word.copy_from_slice(&get(DATA).to_le_bytes());
             }
         }
         Ok(())
@@ -207,14 +207,14 @@ impl Card {
         for (i, part) in buf.chunks(MOST * SECTOR).enumerate() {
             let at = self.address(sector + (i * MOST) as u32, part.len())?;
             let blocks = part.len() / SECTOR;
-            write(PTR, 0);
+            set(PTR, 0);
             for word in part.chunks_exact(4) {
-                write(DATA, u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
+                set(DATA, u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
             }
             let flags = OUT | WIDE | (blocks as u32 - 1) << 16;
-            write(KEY, WRITE_KEY);
+            set(KEY, WRITE_KEY);
             let moved = checked(if blocks == 1 { 24 } else { 25 }, at, flags);
-            write(KEY, 0);
+            set(KEY, 0);
             let stopped = if blocks == 1 { Ok(()) } else { self.stop() };
             moved?;
             stopped?;
@@ -224,8 +224,24 @@ impl Card {
     }
 }
 
-/// The card, but while someone is using it.
 static CARD: Mutex<Option<Card>> = Mutex::new(None);
+
+/// Start the card, and say whether it runs at high speed.
+pub fn start() -> KResult<bool> {
+    let card = Card::start()?;
+    let high_speed = card.high_speed;
+    *CARD.lock() = Some(card);
+    Ok(high_speed)
+}
+
+/// Whole sectors, any number. Interrupts get in between commands, unless the
+/// caller has them masked.
+pub fn read(sector: u32, buf: &mut [u8]) -> KResult<()> {
+    for (i, part) in buf.chunks_mut(MOST * SECTOR).enumerate() {
+        CARD.lock().as_ref().ok_or(KError::IoError)?.read(sector + (i * MOST) as u32, part)?;
+    }
+    Ok(())
+}
 
 fn crc32(mut crc: u32, bytes: &[u8]) -> u32 {
     for &b in bytes {
@@ -297,28 +313,31 @@ fn scratch(card: &Card, first: u32, count: u32) -> KResult<()> {
 pub fn test(words: &[u32]) {
     let result = (|| {
         if words == [0] {
-            let card = Card::start()?;
-            println!("sd: {} sectors, high speed {}", card.sectors, card.high_speed);
-            *CARD.lock() = Some(card);
+            let high_speed = start()?;
+            let sectors = CARD.lock().as_ref().map_or(0, |card| card.sectors);
+            println!("sd: {sectors} sectors, high speed {high_speed}");
             return Ok(());
         }
-        let card = CARD.lock().take().ok_or(KError::Busy)?;
-        let result = match *words {
+        match *words {
             [1, sector] => {
                 let mut buf = [0; SECTOR];
-                card.read(sector, &mut buf).map(|()| {
+                read(sector, &mut buf).map(|()| {
                     print!("sd: data ");
                     buf.iter().for_each(|b| print!("{b:02x}"));
                     println!();
                 })
             }
-            [2, first, count] => runs(first, count, |sector, buf| card.read(sector, buf))
+            [2, first, count] => runs(first, count, read)
                 .map(|(us, crc)| println!("sd: read {count} in {us} us, crc {crc:08x}")),
-            [3, first, count] => scratch(&card, first, count),
+            // The card is the test's alone meanwhile, so /sd reads fail.
+            [3, first, count] => {
+                let card = CARD.lock().take().ok_or(KError::Busy)?;
+                let result = scratch(&card, first, count);
+                *CARD.lock() = Some(card);
+                result
+            }
             _ => Err(KError::InvalidArgument),
-        };
-        *CARD.lock() = Some(card);
-        result
+        }
     })();
     if let Err(error) = result {
         println!("sd: failed: {error:?}");

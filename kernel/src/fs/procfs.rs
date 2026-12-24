@@ -17,7 +17,9 @@ const FILES: &[(&str, Render)] = &[
             total >> 10, (total - used) >> 10, used >> 10)
     }),
     ("mounts", || {
-        vfs::mount::list_mounts().iter().map(|(path, kind)| alloc::format!("{kind} {path} {kind} rw 0 0\n")).collect()
+        vfs::mount::list_mounts().iter().map(|(path, kind, ro)| {
+            alloc::format!("{kind} {path} {kind} {} 0 0\n", if *ro { "ro" } else { "rw" })
+        }).collect()
     }),
     ("stat", || {
         alloc::format!("ticks {}\nidle_ticks {}\nswitches {}\n",
