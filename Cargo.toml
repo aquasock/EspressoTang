@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["kernel"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/aquasock/EspressoTang"
+
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+debug = true
+panic = "abort"

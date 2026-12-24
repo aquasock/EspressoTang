@@ -4,6 +4,7 @@
 
     tools/one_wire.py listen [seconds]
     tools/one_wire.py run <elf> [load_ae350.py options]
+    tools/one_wire.py boot <elf> [--keys KEYS] [--seconds N]
 
 In one-wire mode the BL616 poses as an FT2232C.  Linux caps that type at
 3 Mbaud and silently gives 9600 for anything above, but the bridge itself
@@ -11,12 +12,20 @@ accepts an FT2232H's SET_BAUDRATE.  So the port is opened at 2 Mbaud and the
 rate is then set with that request over libusb, which needs no claim on the
 interface and leaves the tty in use.  `run` uses TinyVCMI's program loader
 from the checkout beside this one (TINYVCMI overrides its path).
+
+`boot` loads the kernel and stays as its console; Ctrl-] leaves. With --keys
+or --seconds it is not interactive: it types KEYS once the kernel's key list
+appears, and ends when the boot ROM is back or after N seconds (default 30).
 """
+import argparse
 import ctypes
 import glob
 import os
+import select
 import sys
+import termios
 import time
+import tty
 
 import serial
 
@@ -84,8 +93,74 @@ class FastSerial(REAL_SERIAL):
         self.reset_input_buffer()
 
 
+def loader():
+    """TinyVCMI's load_ae350 module."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    tools = os.path.join(os.environ.get("TINYVCMI", os.path.join(root, "TinyVCMI")), "tools")
+    sys.path.insert(0, tools)
+    import load_ae350
+    return load_ae350
+
+
+def console(ser):
+    """Pass bytes both ways until Ctrl-]."""
+    stdin = sys.stdin.fileno()
+    saved = termios.tcgetattr(stdin)
+    print("[console: Ctrl-] leaves]")
+    try:
+        tty.setraw(stdin)
+        while True:
+            ready = select.select([ser.fileno(), stdin], [], [])[0]
+            if ser.fileno() in ready:
+                os.write(sys.stdout.fileno(), ser.read(max(1, ser.in_waiting)))
+            if stdin in ready:
+                keys = os.read(stdin, 64)
+                if b"\x1d" in keys:
+                    return
+                ser.write(keys)
+    finally:
+        termios.tcsetattr(stdin, termios.TCSADRAIN, saved)
+        print()
+
+
+def boot(argv):
+    parser = argparse.ArgumentParser(prog="one_wire.py boot")
+    parser.add_argument("elf")
+    parser.add_argument("--keys", default="")
+    parser.add_argument("--seconds", type=float)
+    args = parser.parse_args(argv)
+    load = loader()
+    ser = open_port(timeout=0.05)
+    board = load.Board(ser)
+    try:
+        base, image, entry = load.read_image(args.elf)
+        board.drain(1.0)
+        board.wait_line(b"TinyVCMI LOAD", 5.0, echo=False)
+        load.load(board, base, image, entry, 5)
+        print(f"loaded {len(image)} bytes at {base:#x}")
+        if not args.keys and args.seconds is None:
+            console(ser)
+            return 0
+        keys = args.keys.encode()
+        for line in board.lines(time.monotonic() + (args.seconds or 30.0)):
+            print(line.decode("utf-8", "replace"), flush=True)
+            if line.startswith(b"keys:"):
+                ser.write(keys)
+            if line.startswith(b"TinyVCMI LOAD"):
+                return 0
+        if keys:
+            print("FAIL: the boot ROM did not come back")
+            return 1
+        return 0
+    except (OSError, load.LoadError) as error:
+        print(f"FAIL: {error}")
+        return 1
+    finally:
+        ser.close()
+
+
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run", "boot"):
         sys.exit(__doc__)
     if sys.argv[1] == "listen":
         end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 5)
@@ -94,10 +169,9 @@ def main():
                 sys.stdout.buffer.write(ser.read(4096))
                 sys.stdout.flush()
         return 0
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    tools = os.path.join(os.environ.get("TINYVCMI", os.path.join(root, "TinyVCMI")), "tools")
-    sys.path.insert(0, tools)
-    import load_ae350
+    if sys.argv[1] == "boot":
+        return boot(sys.argv[2:])
+    load_ae350 = loader()
     load_ae350.serial.Serial = FastSerial
     sys.argv = ["load_ae350.py", "--port", find_port(), "--baud", "2000000", *sys.argv[2:]]
     return load_ae350.main()

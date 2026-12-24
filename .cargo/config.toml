@@ -1,0 +1,5 @@
+# The A25 hangs on an atomic instruction whose line is not in the D-cache
+# (record CPU-001), so the target has no A extension; tools/check_image.py
+# checks the linked image.
+[build]
+target = "riscv32imc-unknown-none-elf"
