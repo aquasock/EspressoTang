@@ -313,3 +313,7 @@ pub fn list_mounts() -> Vec<(String, String, bool)> {
         .map(|m| (m.path.clone(), m.fs.name().to_string(), m.fs.read_only()))
         .collect()
 }
+
+pub fn file_systems() -> Vec<Arc<dyn FileSystem>> {
+    MOUNTS.lock().iter().map(|m| m.fs.clone()).collect()
+}

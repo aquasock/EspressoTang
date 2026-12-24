@@ -150,7 +150,9 @@ def main():
     time.sleep(0.5)
     after = used()
     check(f"{programs} programs beside a soak, {before} to {after} kB", abs(after - before) <= 16 and programs > 50)
-    # Exactly none, where the shell's history file does not grow.
+    # Exactly none, with directories where the shell's history file would grow.
+    history = "/root/.sh_history /tmp/.sh_history"
+    expect(f"rm {history}; mkdir {history}", 0)     # one line: each is kept before it runs
     sh.run("echo 'ls /etc | cat > /dev/null; misbehave null > /dev/null' > /tmp/m")
     sh.run("cat /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m > /tmp/n")
     sizes = set()
@@ -159,6 +161,7 @@ def main():
             sh.run("sh /tmp/n")
         sizes.add(used())
     check(f"360 programs from scripts, {sizes} kB", len(sizes) == 1)
+    expect(f"rmdir {history}", 0)
     for _ in soaked("echo soak 4 > /dev/ktest", 4):
         sh.read()
     check("a soak alone, with no leak", b"SOAK PASS" in sh.log)

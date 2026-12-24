@@ -4,6 +4,9 @@
 //!     fat32-test tree <image>            every file's path, size, time and hash
 //!     fat32-test damage <image> <seeds>  the same on spoiled copies: it must
 //!                                        end, without a panic
+//!     fat32-test work <image> <seed> <steps> <out> [full]
+//!                                        random changes; see work.rs
+//!     fat32-test fail <image> <seed>     the card stops taking writes
 #![allow(dead_code, unused_imports, unused_macros)]
 
 extern crate alloc;
@@ -13,6 +16,19 @@ extern crate alloc;
 mod prelude;
 
 mod arch {
+    pub mod timer {
+        use std::cell::Cell;
+        thread_local!(static NOW: Cell<u64> = const { Cell::new(5000) });
+        pub fn uptime_ms() -> u64 {
+            NOW.get()
+        }
+        pub fn wall_us() -> u64 {
+            (1_790_000_000_000 + NOW.get()) * 1000
+        }
+        pub fn pass(ms: u64) {
+            NOW.set(NOW.get() + ms);
+        }
+    }
     pub mod sync {
         /// As strict as the kernel's: taking it twice is a panic.
         pub struct Mutex<T>(std::sync::Mutex<T>);
@@ -37,6 +53,24 @@ mod sd {
         pub static READS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
     }
 
+    thread_local!(pub static FAIL_AFTER: Cell<u64> = const { Cell::new(u64::MAX) });
+
+    pub fn write(sector: u32, buf: &[u8]) -> KResult<()> {
+        assert!(!buf.is_empty() && buf.len() % SECTOR == 0);
+        if FAIL_AFTER.get() == 0 {
+            return Err(KError::IoError);
+        }
+        FAIL_AFTER.set(FAIL_AFTER.get() - 1);
+        for (i, part) in buf.chunks(SECTOR).enumerate() {
+            CARD.with_borrow_mut(|card| {
+                let at = (sector as usize + i) * SECTOR;
+                card[at..at + SECTOR].copy_from_slice(part);
+            });
+        }
+        crate::work::after_write();
+        Ok(())
+    }
+
     pub fn read(sector: u32, buf: &mut [u8]) -> KResult<()> {
         assert!(!buf.is_empty() && buf.len() % SECTOR == 0);
         let (reads, sectors) = READS.get();
@@ -57,6 +91,7 @@ mod vfs {
 
 #[path = "../../../kernel/src/fs/fat32.rs"]
 mod fat32;
+mod work;
 
 use prelude::*;
 use vfs::inode::{FileSystem, Inode, InodeKind};
@@ -120,6 +155,18 @@ fn main() {
         walk(&volume.root(), "", 0, &mut |line| println!("{line}")).expect("a whole tree");
         let size = volume.stat();
         eprintln!("used {} of {} bytes, {:?} reads and sectors", size.used_bytes, size.total_bytes, sd::READS.get());
+        return;
+    }
+    if args[1] == "work" {
+        sd::CARD.set(image);
+        work::run(args[3].parse().unwrap(), args[4].parse().unwrap(), args.len() > 6, None);
+        std::fs::write(&args[5], sd::CARD.take()).unwrap();
+        return;
+    }
+    if args[1] == "fail" {
+        sd::CARD.set(image);
+        let seed: u64 = args[3].parse().unwrap();
+        work::run(seed, 2000, false, Some(seed * 7 % 300));
         return;
     }
     // Spoil only what holds the structure: up to a little past cluster 2.

@@ -327,7 +327,7 @@ pub fn close(fd: Fd) -> KResult<()> {
     }
     // Outside the fd-table lock: this may reach a driver and block on I/O.
     if last_ref {
-        let _ = inode.on_close();
+        inode.on_close()?;
     }
     Ok(())
 }
@@ -568,6 +568,11 @@ pub fn mount(path: &str, fs: Arc<dyn FileSystem>) -> KResult<()> {
     mount::mount(path, fs)
 }
 
+/// Store what every file system still has only in memory.
+pub fn sync() -> KResult<()> {
+    mount::file_systems().iter().try_for_each(|fs| fs.sync())
+}
+
 pub fn create_pipe() -> KResult<(Fd, Fd)> {
     let (read_inode, write_inode) = pipe::create_pipe(4096);
     let read_file = OpenFile::new(read_inode, OpenFlags::RDONLY)?;
@@ -622,7 +627,7 @@ pub fn dup2(oldfd: Fd, newfd: Fd) -> KResult<Fd> {
         return Err(KError::BadFd);
     }
     let pid = crate::scheduler::process::get_current_pid().unwrap_or(0);
-    let replaced_owner = {
+    let (replaced_owner, finished) = {
         let mut tables = PROCESS_FD_TABLES.lock();
         let table = table_of(&mut tables, pid)?;
 
@@ -641,14 +646,22 @@ pub fn dup2(oldfd: Fd, newfd: Fd) -> KResult<Fd> {
 
         let prev = table.entries[newfd as usize].replace(open_file);
         match prev {
-            Some(old_open) if !owner_still_open(&tables, old_open.lock_owner) => {
-                Some(old_open.lock_owner)
+            Some(old_open) => {
+                let owner = old_open.lock_owner;
+                let owner = (!owner_still_open(&tables, owner)).then_some(owner);
+                let finished = !inode_open_elsewhere(&tables, &old_open.inode);
+                (owner, finished.then_some(old_open.inode))
             }
-            _ => None,
+            None => (None, None),
         }
     };
     if let Some(owner) = replaced_owner {
         release_flock_owner(owner);
+    }
+    // As `close` does. A shell takes its output back from a file like this, and
+    // that is the last of the file if the command has already ended.
+    if let Some(inode) = finished {
+        inode.on_close()?;
     }
     Ok(newfd)
 }
@@ -875,6 +888,7 @@ pub fn umount_user(target: &str) -> KResult<()> {
     if norm == "/" || norm == "/dev" || norm == "/proc" || norm == "/sys" || norm == "/run" {
         return Err(KError::Busy);
     }
+    sync()?;
     mount::unmount(&norm)
 }
 

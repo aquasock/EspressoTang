@@ -243,6 +243,14 @@ pub fn read(sector: u32, buf: &mut [u8]) -> KResult<()> {
     Ok(())
 }
 
+/// The same for writing.
+pub fn write(sector: u32, buf: &[u8]) -> KResult<()> {
+    for (i, part) in buf.chunks(MOST * SECTOR).enumerate() {
+        CARD.lock().as_ref().ok_or(KError::IoError)?.write(sector + (i * MOST) as u32, part)?;
+    }
+    Ok(())
+}
+
 fn crc32(mut crc: u32, bytes: &[u8]) -> u32 {
     for &b in bytes {
         crc ^= b as u32;

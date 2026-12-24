@@ -25,6 +25,7 @@ pub fn dispatch(
         Syscall::Seek => sys_seek(args),
         Syscall::Mkdir => sys_mkdir(args),
         Syscall::Unlink => sys_unlink(args),
+        Syscall::Sync => ret_unit(crate::vfs::sync()),
         Syscall::Readdir => sys_readdir(args),
         Syscall::UptimeMs => sys_uptime_ms(args),
         Syscall::Sbrk => sys_sbrk(args),

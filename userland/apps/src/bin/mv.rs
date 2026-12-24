@@ -104,10 +104,11 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         return 1;
     }
 
-    let mut buf = [0u8; 512];
+    static mut BUF: [u8; 32768] = [0; 32768];
+    let buf = unsafe { &mut *(&raw mut BUF) };
     let mut err = false;
     loop {
-        let n = read(in_fd as i32, &mut buf);
+        let n = read(in_fd as i32, buf);
         if n < 0 {
             err = true;
             break;
@@ -121,7 +122,9 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         }
     }
     close(in_fd as i32);
-    close(out_fd as i32);
+    if close(out_fd as i32) < 0 {
+        err = true;
+    }
 
     if err {
         let _ = unlink(dst);

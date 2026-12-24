@@ -96,10 +96,11 @@ fn copy_one(src: &str, dst: &str, recursive: bool, preserve: bool, depth: usize)
         println!("cp: cannot create '{}'", dst);
         return 1;
     }
-    let mut buf = [0u8; 256];
+    static mut BUF: [u8; 32768] = [0; 32768];
+    let buf = unsafe { &mut *(&raw mut BUF) };
     let mut status = 0;
     loop {
-        let n = read(sfd as i32, &mut buf);
+        let n = read(sfd as i32, buf);
         if n < 0 {
             status = 1;
             break;
@@ -121,7 +122,12 @@ fn copy_one(src: &str, dst: &str, recursive: bool, preserve: bool, depth: usize)
         }
     }
     close(sfd as i32);
-    close(dfd as i32);
+    if close(dfd as i32) < 0 {
+        status = 1;
+    }
+    if status != 0 {
+        println!("cp: error copying '{}' to '{}'", src, dst);
+    }
     if status == 0 && preserve {
         let _ = chmod(dst, st.mode as u32);
     }

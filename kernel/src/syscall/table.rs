@@ -123,6 +123,9 @@ pub enum Syscall {
     /// is reaped. Added because the 32 KB userland data slot cannot hold larger
     /// working sets. Appended, like Sleep, so earlier syscall numbers are unchanged.
     Heap = 51,
+
+    /// Stores what is still only in memory.
+    Sync = 52,
 }
 
 impl Syscall {
@@ -180,6 +183,7 @@ impl Syscall {
             49 => Syscall::Umask,
             50 => Syscall::Sleep,
             51 => Syscall::Heap,
+            52 => Syscall::Sync,
             _ => return None,
         };
         Some(sc)

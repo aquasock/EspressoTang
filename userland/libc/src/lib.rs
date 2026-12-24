@@ -522,6 +522,11 @@ pub fn unlink(path: &str) -> isize {
     unsafe { syscall(10, path.as_ptr() as usize, path.len(), 0, 0, 0, 0) }
 }
 
+/// Store what is still only in memory.
+pub fn sync() -> isize {
+    unsafe { syscall(52, 0, 0, 0, 0, 0, 0) }
+}
+
 pub fn readdir(path: &str, buf: &mut [u8]) -> isize {
     unsafe { syscall(11, path.as_ptr() as usize, path.len(), buf.as_mut_ptr() as usize, buf.len(), 0, 0) }
 }

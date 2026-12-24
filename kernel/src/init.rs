@@ -40,18 +40,31 @@ fn set_up() -> KResult<()> {
     Ok(())
 }
 
-/// The SD card's volume at /sd, read-only. The system does without one.
+/// Stores what changed on the card, once it has been quiet.
+fn keep_card(volume: usize) {
+    let volume = unsafe { &*(volume as *const Fat32) };
+    loop {
+        scheduler::sleep_ms(250);
+        volume.tick();
+    }
+}
+
+/// The SD card's volume at /sd. The system does without one.
 fn mount_card() {
     let mounted = (|| {
         let card = sd::start()?;
         let volume = Fat32::open()?;
         let size = volume.stat();
+        if volume.unchecked() {
+            println!("/sd was not finished with before: check the card on a PC");
+        }
         vfs::mkdir("/sd")?;
-        vfs::mount("/sd", unsize!(volume => dyn FileSystem))?;
+        vfs::mount("/sd", unsize!(volume.clone() => dyn FileSystem))?;
+        scheduler::spawn("sd", keep_card, Arc::into_raw(volume) as usize, 0, PRIO_DEFAULT)?;
         Ok::<_, KError>((card, size))
     })();
     match mounted {
-        Ok((high_speed, size)) => println!("SD card at /sd, read-only: {} MB, {} free{}",
+        Ok((high_speed, size)) => println!("SD card at /sd: {} MB, {} free{}",
             size.total_bytes / 1_000_000, (size.total_bytes - size.used_bytes) / 1_000_000,
             if high_speed { ", high speed" } else { "" }),
         Err(e) => println!("no SD card at /sd: {e:?}"),

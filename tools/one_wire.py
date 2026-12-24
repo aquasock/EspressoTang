@@ -76,7 +76,8 @@ def set_rate(baud):
 
 
 def open_port(port=None, baud=BAUD, **kwargs):
-    ser = REAL_SERIAL(port or find_port(), 2_000_000, **kwargs)
+    # Exclusive: two readers would each get some of the bytes.
+    ser = REAL_SERIAL(port or find_port(), 2_000_000, exclusive=True, **kwargs)
     time.sleep(0.05)
     set_rate(baud)
     time.sleep(0.05)

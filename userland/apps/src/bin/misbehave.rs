@@ -4,7 +4,9 @@
 #![no_main]
 
 use core::sync::atomic::{AtomicU32, Ordering};
-use libc::{arg, getpid, kill, println, signal, sleep_ms, syscall};
+use libc::{
+    arg, dup2, getpid, kill, open, println, signal, sleep_ms, syscall, write, O_CREATE, O_TRUNC, O_WRONLY,
+};
 
 static CAUGHT: AtomicU32 = AtomicU32::new(0);
 
@@ -44,7 +46,14 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
             println!("signal handler {}", if ok { "ran and returned" } else { "FAILED" });
             return !ok as i32;
         }
+        // Writes a file, then has another take the place of its only descriptor.
+        "replace" if argc > 2 => {
+            let fd = open(unsafe { arg(argv, 2) }, O_WRONLY | O_CREATE | O_TRUNC) as i32;
+            let ok = fd >= 0 && write(fd, b"kept\n") == 5 && dup2(0, fd) == fd as isize;
+            return !ok as i32;
+        }
         _ => {
+            println!("misbehave replace FILE");
             println!("misbehave null|jump|illegal|overflow|spin|signal");
             return 2;
         }
