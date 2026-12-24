@@ -226,8 +226,10 @@ impl Card {
 
 static CARD: Mutex<Option<Card>> = Mutex::new(None);
 
-/// Start the card, and say whether it runs at high speed.
+/// Start the card, and say whether it runs at high speed. Until then there is
+/// none: starting sleeps, and the shell alone reads /etc at every prompt.
 pub fn start() -> KResult<bool> {
+    *CARD.lock() = None;
     let card = Card::start()?;
     let high_speed = card.high_speed;
     *CARD.lock() = Some(card);

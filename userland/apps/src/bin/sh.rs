@@ -2,7 +2,7 @@
 #![no_main]
 
 use libc::{
-    arg, chdir, close, dup2, env_entry, getcwd, getpid, kill_pgid, open, pipe, read, readdir, setpgid, spawn_env, tcsetpgrp,
+    arg, chdir, close, dup2, env_entry, find_program, getcwd, getpid, kill_pgid, open, pipe, read, readdir, setpgid, spawn_env, tcsetpgrp,
     isatty, seek, set_raw, winsize, SEEK_END, SEEK_SET, Winsize,
     umask, uptime_ms, waitpid, write, yield_now, sleep_ms, O_APPEND, O_CREATE, O_RDONLY, O_TRUNC, O_WRONLY,
     PATH_MAX, WNOHANG,
@@ -539,7 +539,7 @@ fn init_env() {
     env_set_exported(b"OS", b"EspressoOS");
     env_set_exported(b"ARCH", b"riscv32");
     env_set_exported(b"SHELL", b"/bin/sh");
-    env_set_exported(b"PATH", b"/bin");
+    env_set_exported(b"PATH", b"/bin:/sd/bin");
     env_set_exported(b"HOME", b"/root");
     env_set_exported(b"USER", b"root");
     env_set_exported(b"TERM", b"xterm-256color");
@@ -600,12 +600,12 @@ fn push_history_mem(entry: &[u8]) {
 }
 
 #[inline(never)]
+/// In memory: on the card, every command would be a write.
 fn open_hist(flags: u32) -> isize {
-    let fd = open("/root/.sh_history", flags);
-    if fd >= 0 { fd } else { open("/tmp/.sh_history", flags) }
+    open("/tmp/.sh_history", flags)
 }
 
-/// Bytes of `/root/.sh_history` read back at startup, taken from the end.
+/// Bytes of the history file read back at startup, taken from the end.
 ///
 /// The tail, not the head. This read 768 bytes from offset zero until it was
 /// noticed that a file which only ever grows then hands back the *oldest*
@@ -1636,7 +1636,7 @@ fn builtin_cd(line: &[u8]) {
 /// prompt used to say `EspressoOS` while the file said `esp32s3`, so the prompt
 /// was the one place that disagreed with the machine's own name.
 fn hostname(out: &mut [u8]) -> usize {
-    const FALLBACK: &[u8] = b"espnode";
+    const FALLBACK: &[u8] = b"espressotang";
     let mut tmp = [0u8; 64];
     let fd = open("/etc/hostname", O_RDONLY);
     if fd < 0 {
@@ -1656,9 +1656,9 @@ fn hostname(out: &mut [u8]) -> usize {
     while e > s && matches!(raw[e - 1], b' ' | b'\t' | b'\n' | b'\r') {
         e -= 1;
     }
-    // `\h`: stop at the first dot.
+    // `\h`: stop at the first dot, and at what is no name.
     let mut k = s;
-    while k < e && raw[k] != b'.' {
+    while k < e && raw[k] != b'.' && raw[k].is_ascii_graphic() {
         k += 1;
     }
     if k == s {
@@ -1915,8 +1915,10 @@ fn handle_tab_completion(buf: &mut [u8], len: &mut usize, pos: &mut usize) {
     let mut pfx_copy = [0u8; 64];
     let plen = bcopy(&mut pfx_copy, 0, sub(buf, word_start, *pos));
     let prefix = sub(&pfx_copy, 0, plen);
-    let (dir_str, file_pfx) = if word_start == 0 && rfind_slash(prefix).is_none() {
-        ("/bin", prefix)
+    let mut path = [0u8; PATH_MAX];
+    let command = word_start == 0 && rfind_slash(prefix).is_none();
+    let (dirs, file_pfx) = if command {
+        (env_get(b"PATH", &mut path).and_then(ascii_str).unwrap_or("/bin"), prefix)
     } else {
         match rfind_slash(prefix) {
             Some(sp) => (ascii_str(sub(prefix, 0, sp + 1)).unwrap_or("."), sub(prefix, sp + 1, prefix.len())),
@@ -1924,44 +1926,45 @@ fn handle_tab_completion(buf: &mut [u8], len: &mut usize, pos: &mut usize) {
         }
     };
 
-    let dbuf = unsafe { &mut *core::ptr::addr_of_mut!(DIR_BUF) };
-    let n = readdir(dir_str, dbuf);
-    if n <= 0 {
-        return;
-    }
-    let limit = n as usize;
-    let mut p = 0usize;
-    let mut first_match: &[u8] = &[];
+    let mut first_buf = [0u8; 256];
+    let mut first_len = 0usize;
     let mut first_kind = 0u8;
     let mut count = 0usize;
-    while p + 11 <= limit {
-        let kind = dbuf[p + 8];
-        let nl = u16::from_le_bytes([dbuf[p + 9], dbuf[p + 10]]) as usize;
-        p += 11;
-        if p + nl > limit {
-            break;
-        }
-        let name = sub(dbuf, p, p + nl);
-        if name != b"." && name != b".." && name.starts_with(file_pfx) {
-            if count == 0 {
-                first_match = name;
-                first_kind = kind;
-            } else {
-                if count == 1 {
-                    putln(b"");
-                    puts(first_match);
+    for dir in dirs.split(|c| command && c == ':') {
+        let dbuf = unsafe { &mut *core::ptr::addr_of_mut!(DIR_BUF) };
+        let n = readdir(dir, dbuf);
+        let limit = if n > 0 { n as usize } else { 0 };
+        let mut p = 0usize;
+        while p + 11 <= limit {
+            let kind = dbuf[p + 8];
+            let nl = u16::from_le_bytes([dbuf[p + 9], dbuf[p + 10]]) as usize;
+            p += 11;
+            if p + nl > limit {
+                break;
+            }
+            let name = sub(dbuf, p, p + nl);
+            if name != b"." && name != b".." && name.starts_with(file_pfx) {
+                if count == 0 {
+                    first_len = bcopy(&mut first_buf, 0, name);
+                    first_kind = kind;
+                } else {
+                    if count == 1 {
+                        putln(b"");
+                        puts(sub(&first_buf, 0, first_len));
+                        puts(b"  ");
+                    }
+                    puts(name);
                     puts(b"  ");
                 }
-                puts(name);
-                puts(b"  ");
+                count += 1;
             }
-            count += 1;
+            p += nl;
         }
-        p += nl;
     }
+    let first_match = sub(&first_buf, 0, first_len);
     if count == 1 && first_match.len() >= file_pfx.len() {
         let comp = sub(first_match, file_pfx.len(), first_match.len());
-        let suff: &[u8] = if dir_str != "/bin" && first_kind == 2 { b"/" } else { b" " };
+        let suff: &[u8] = if !command && first_kind == 2 { b"/" } else { b" " };
         let add = comp.len() + suff.len();
         if *len + add <= buf.len() {
             bshift(buf, *pos, *pos + add, *len - *pos);
@@ -2509,21 +2512,15 @@ fn resolve_path<'a>(cmd: &str, out_buf: &'a mut [u8]) -> &'a str {
     if cb.is_empty() {
         return "";
     }
-    if rfind_slash(cb).is_some() {
-        if cb.len() < out_buf.len() {
-            let n = bcopy(out_buf, 0, cb);
-            ascii_str(sub(out_buf, 0, n)).unwrap_or("")
-        } else {
-            ""
-        }
-    } else {
-        let p = b"/bin/";
-        if p.len() + cb.len() < out_buf.len() {
-            let n1 = bcopy(out_buf, 0, p);
-            let n2 = bcopy(out_buf, n1, cb);
-            ascii_str(sub(out_buf, 0, n1 + n2)).unwrap_or("")
-        } else {
-            ""
-        }
-    }
+    let mut path = [0u8; PATH_MAX];
+    let path = env_get(b"PATH", &mut path).and_then(ascii_str).unwrap_or("");
+    let name = ascii_str(cb).unwrap_or("");
+    let found = find_program(name, path, out_buf).map(|p| p.len());
+    let n = match found {
+        Some(n) => n,
+        // What does not exist, for the error to name.
+        None if cb.len() < out_buf.len() => bcopy(out_buf, 0, cb),
+        None => 0,
+    };
+    ascii_str(sub(out_buf, 0, n)).unwrap_or("")
 }

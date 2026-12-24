@@ -85,6 +85,12 @@ fn copy_one(src: &str, dst: &str, recursive: bool, preserve: bool, depth: usize)
         return rc;
     }
 
+    // One file by two names, as /etc and /sd/etc have: copying would empty it.
+    let mut dst_st = StatBuf::zeroed();
+    if stat(dst, &mut dst_st) >= 0 && dst_st.kind == 1 && dst_st.ino == st.ino {
+        println!("cp: '{}' and '{}' are the same file", src, dst);
+        return 1;
+    }
     let sfd = open(src, O_RDONLY);
     if sfd < 0 {
         println!("cp: cannot open '{}'", src);

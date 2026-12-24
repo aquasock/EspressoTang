@@ -1,0 +1,14 @@
+[package]
+name = "elf-test"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+
+[profile.release]
+overflow-checks = true
+debug-assertions = true

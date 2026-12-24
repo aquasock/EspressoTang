@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Test what the system keeps on the card: /root, /etc and /sd/bin.
+
+    tools/home_test.py [--kernel ELF]
+
+Starts the kernel five times, with settings changed, damaged and missing. The
+card's own hostname and profile are put back at the end.
+"""
+import argparse
+import re
+import sys
+import time
+
+import one_wire
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--kernel", default="target/riscv32imc-unknown-none-elf/release/espressotang")
+    args = parser.parse_args()
+    results = []
+
+    def started(what, *commands):
+        """Start the kernel and give it commands: (command, succeeds, pattern)."""
+        if one_wire.boot([args.kernel, "--run", "true"]):
+            raise OSError(f"no shell: {what}")
+        with one_wire.open_port(timeout=0.05) as ser:
+            sh = one_wire.Shell(ser)
+            for command, good, output in commands:
+                start = time.monotonic()
+                status, text = sh.run(command, 20)
+                took = time.monotonic() - start
+                text = text.replace("\r\n", "\n")
+                ok = (good is None or (status == 0) == good) and re.search(output, text) and took < 3
+                results.append((f"{what}: {command}", bool(ok), f"status {status}, {took:.1f} s: {text[-250:]!r}"))
+            sh.run("sync")
+
+    keep = "/sd/test/keep"
+    try:
+        started("fresh",
+                ("grep /sd /proc/mounts", True, "/sd fat32"),
+                ("grep root /proc/mounts", True, "fat32 /root fat32 rw"),
+                ("grep etc /proc/mounts", True, "fat32 /etc fat32 rw"),
+                ("ls /sd", True, r"(?s)(?=.*\bbin\b)(?=.*\betc\b)(?=.*\broot\b)"),
+                ("cat /etc/hostname /etc/profile", True, r"\w"),
+                (f"mkdir {keep}", None, ""),
+                (f"cp /etc/hostname {keep}/hostname; cp /etc/profile {keep}/profile", True, ""),
+                ("cd; pwd", True, "/root"),
+                ("echo kept > note; cat /sd/root/note", True, "kept"),
+                ("cp /bin/ls /sd/bin/mylist; mylist /sd/test", True, r"hello\.txt"),
+                ("which mylist", True, "/sd/bin/mylist"),
+                ("env mylist /sd/test", True, r"hello\.txt"),
+                # The kernel's own programs come first.
+                ("cp /bin/false /sd/bin/ls; ls /sd/test", True, r"hello\.txt"),
+                ("which ls", True, "(?m)^/bin/ls"),
+                ("rm /sd/bin/ls", True, ""),
+                ("nosuchprogram", False, "nosuchprogram"),
+                # What is no program, 8 MB of it.
+                ("/sd/test/pattern.bin", False, ""),
+                ("/sd/test", False, ""),
+                # One file by two names.
+                ("cp /etc/hostname /sd/etc/hostname", False, "same file"),
+                ("mv /etc/hostname /sd/etc/hostname", False, "same file"),
+                ("wc -c /etc/hostname", True, r"[1-9]\d* /etc/hostname"),
+                ("mkdir /sd/root/inside; rmdir /root/inside; ls /sd/root/inside", False, ""),
+                ("wc -l /tmp/.sh_history", True, r"[1-9]"),
+                ("cat /root/.sh_history", False, "cannot open|No such"),
+                ("echo renamed.example > /etc/hostname", True, ""),
+                ("echo export PATH=/nowhere > /etc/profile; echo export COLOUR=blue >> /etc/profile", True, ""))
+        started("changed settings",
+                ("echo $COLOUR; pwd", True, "blue"),
+                ("uname -n", True, "renamed"),
+                ("cat /root/note", True, "kept"),
+                ("echo $PATH; ls /sd/test", True, r"(?s)/nowhere.*hello\.txt"),
+                ("mylist", False, ""),
+                ("cp /bin/ls /etc/profile; cp /bin/sh /etc/hostname", True, ""))
+        started("damaged settings",
+                ("ls /sd/test", True, r"hello\.txt"),
+                ("rm /etc/profile /etc/hostname /etc/passwd", True, ""))
+        started("missing settings",
+                ("cat /etc/hostname /etc/passwd", True, r"espressotang\nroot:"),
+                ("echo $PATH; mylist /sd/test", True, r"(?s)/bin:/sd/bin.*hello\.txt"),
+                ("rm /root/note /sd/bin/mylist", True, ""))
+    except OSError as error:
+        results.append(("stopped", False, str(error)[-300:]))
+    finally:
+        started("put back",
+                (f"cp {keep}/hostname /etc/hostname; cp {keep}/profile /etc/profile; cat /etc/profile", True, "PATH"),
+                (f"rm -r {keep}", True, ""))
+    print("\n")
+    for what, ok, detail in results:
+        print("ok  " if ok else "BAD ", what, "" if ok else detail)
+    good = sum(ok for _, ok, _ in results)
+    print(f"{good} of {len(results)} passed")
+    return good != len(results)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

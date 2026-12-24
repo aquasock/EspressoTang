@@ -4,7 +4,7 @@
 //! `env [-i] [NAME=value...] [COMMAND [ARG...]]`: prints the environment, or
 //! runs COMMAND with it plus the given assignments (`-i`: only them).
 
-use libc::{arg, env_entry, getcwd_str, println, spawn_env, waitpid, PATH_MAX};
+use libc::{arg, env_entry, find_program, getcwd_str, getenv, println, spawn_env, waitpid, PATH_MAX};
 
 const MAX_ENV: usize = 32;
 
@@ -73,16 +73,11 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
     }
 
     let cmd = unsafe { arg(argv, i) };
-    let mut path_buf = [0u8; 64];
+    let mut path_buf = [0u8; PATH_MAX];
     let cmd_path = if cmd.contains('/') {
         cmd
     } else {
-        let p = b"/bin/";
-        let b = cmd.as_bytes();
-        let tot = (p.len() + b.len()).min(path_buf.len());
-        path_buf[..p.len()].copy_from_slice(p);
-        path_buf[p.len()..tot].copy_from_slice(&b[..tot - p.len()]);
-        core::str::from_utf8(&path_buf[..tot]).unwrap_or(cmd)
+        find_program(cmd, getenv("PATH").unwrap_or(""), &mut path_buf).unwrap_or(cmd)
     };
     let pid = spawn_env(cmd_path, unsafe { argv.offset(i as isize) }, envp.as_ptr());
     if pid < 0 {

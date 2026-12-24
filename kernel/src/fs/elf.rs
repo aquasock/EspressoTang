@@ -17,7 +17,12 @@ const PT_DYNAMIC: u32 = 2;
 const DT_RELA: u32 = 7;
 const DT_RELASZ: u32 = 8;
 const R_RISCV_RELATIVE: u32 = 3;
+const PF_X: usize = 1;
 const PAGE: usize = 4096;
+/// The file header, an entry of its program table, and the most of those.
+const HEADER: usize = 52;
+const ENTRY: usize = 32;
+const MOST_ENTRIES: usize = 16;
 /// Far beyond any program here; stops a damaged header asking for the DDR3.
 const MAX_IMAGE: usize = 256 << 20;
 
@@ -60,49 +65,95 @@ fn word(bytes: &[u8], at: usize) -> KResult<u32> {
     Ok(u32::from_le_bytes(b.try_into().unwrap()))
 }
 
-fn read_file(path: &str) -> KResult<Vec<u8>> {
-    let fd = vfs::open(path, OpenFlags::RDONLY)?;
-    let read = || {
-        let size = vfs::seek(fd, vfs::SeekFrom::End(0))? as usize;
-        vfs::seek(fd, vfs::SeekFrom::Start(0))?;
-        let mut file = alloc::vec![0; size];
-        let mut got = 0;
-        while got < size {
-            match vfs::read(fd, &mut file[got..])? {
-                0 => return Err(KError::Corrupt),
-                n => got += n,
-            }
+/// Fill `buf` from byte `off` of a file.
+fn read_at(fd: vfs::Fd, off: usize, buf: &mut [u8]) -> KResult<()> {
+    vfs::seek(fd, vfs::SeekFrom::Start(off as u64))?;
+    let mut got = 0;
+    while got < buf.len() {
+        match vfs::read(fd, &mut buf[got..])? {
+            0 => return Err(KError::Corrupt),
+            n => got += n,
         }
-        Ok(file)
-    };
-    let file = read();
-    let _ = vfs::close(fd);
-    file
+    }
+    Ok(())
+}
+
+/// A piece of the file and where it goes in the image.
+struct Segment {
+    offset: usize,
+    address: usize,
+    in_file: usize,
+    in_memory: usize,
+}
+
+/// What a program's headers say, checked against each other and the file's
+/// length, as EspressoOS 0.1.1 does: nothing else is read or allocated before.
+struct Plan {
+    segments: Vec<Segment>,
+    dynamic: Option<(usize, usize)>,
+    size: usize,
+    entry: usize,
+}
+
+fn plan(fd: vfs::Fd) -> KResult<Plan> {
+    let length = vfs::seek(fd, vfs::SeekFrom::End(0))?;
+    let mut head = [0; HEADER];
+    read_at(fd, 0, &mut head)?;
+    if head[..6] != *b"\x7fELF\x01\x01"
+        || word(&head, 16)? != EM_RISCV << 16 | ET_DYN
+        || word(&head, 42)? & 0xffff != ENTRY as u32
+    {
+        return Err(KError::Corrupt);
+    }
+    let entry = word(&head, 24)? as usize;
+    let table = word(&head, 28)? as usize;
+    let count = (word(&head, 42)? >> 16) as usize;
+    if count == 0 || count > MOST_ENTRIES {
+        return Err(KError::Corrupt);
+    }
+    let mut entries = alloc::vec![0; count * ENTRY];
+    read_at(fd, table, &mut entries)?;
+
+    let (mut segments, mut dynamic, mut size, mut starts) = (Vec::<Segment>::new(), None, 0, false);
+    for e in entries.chunks_exact(ENTRY) {
+        let field = |i: usize| word(e, i * 4).map(|w| w as usize);
+        let (offset, address, in_file, in_memory) = (field(1)?, field(2)?, field(4)?, field(5)?);
+        match field(0)? as u32 {
+            PT_LOAD if in_memory != 0 => {
+                let end = address.checked_add(in_memory).ok_or(KError::Corrupt)?;
+                let apart = |s: &Segment| end <= s.address || s.address + s.in_memory <= address;
+                if in_file > in_memory
+                    || offset as u64 + in_file as u64 > length
+                    || end > MAX_IMAGE
+                    || !segments.iter().all(apart)
+                {
+                    return Err(KError::Corrupt);
+                }
+                size = size.max(end);
+                // In code from the file, not in memory that starts as zeros.
+                starts |= field(6)? & PF_X != 0 && (address..address + in_file).contains(&entry);
+                segments.push(Segment { offset, address, in_file, in_memory });
+            }
+            PT_DYNAMIC => dynamic = Some((address, in_file)),
+            _ => {}
+        }
+    }
+    if !starts {
+        return Err(KError::Corrupt);
+    }
+    Ok(Plan { segments, dynamic, size, entry })
 }
 
 /// Load `path` and write its arguments after it.
 pub fn load(path: &str, argv: &[&str], envp: &[&str]) -> KResult<LoadedElf> {
-    let file = read_file(path)?;
-    if file.get(..6) != Some(b"\x7fELF\x01\x01")
-        || word(&file, 16)? != EM_RISCV << 16 | ET_DYN
-        || word(&file, 42)? & 0xffff != 32
-    {
-        return Err(KError::Corrupt);
-    }
-    let entry = word(&file, 24)? as usize;
-    let table = word(&file, 28)? as usize;
-    let count = (word(&file, 42)? >> 16) as usize;
-    let header = |i: usize, field: usize| word(&file, table + i * 32 + field * 4).map(|w| w as usize);
+    let fd = vfs::open(path, OpenFlags::RDONLY)?;
+    let loaded = load_open(fd, argv, envp);
+    let _ = vfs::close(fd);
+    loaded
+}
 
-    let mut size = 0;
-    for i in 0..count {
-        if header(i, 0)? == PT_LOAD as usize {
-            size = size.max(header(i, 2)?.checked_add(header(i, 5)?).ok_or(KError::Corrupt)?);
-        }
-    }
-    if size == 0 || size > MAX_IMAGE || entry >= size {
-        return Err(KError::Corrupt);
-    }
+fn load_open(fd: vfs::Fd, argv: &[&str], envp: &[&str]) -> KResult<LoadedElf> {
+    let Plan { segments, dynamic, size, entry } = plan(fd)?;
     let args = size.next_multiple_of(16);
     let blob = exec_args::blob_len(argv, envp);
     let layout = Layout::from_size_align(args + blob, PAGE).map_err(|_| KError::NoMem)?;
@@ -113,18 +164,8 @@ pub fn load(path: &str, argv: &[&str], envp: &[&str]) -> KResult<LoadedElf> {
     let mut image = Image { base, layout };
     let at = base as usize;
 
-    let mut dynamic = None;
-    for i in 0..count {
-        let (offset, address, length) = (header(i, 1)?, header(i, 2)?, header(i, 4)?);
-        match header(i, 0)? as u32 {
-            PT_LOAD => {
-                let from = offset.checked_add(length).and_then(|end| file.get(offset..end));
-                let to = image.bytes()[..size].get_mut(address..address + length);
-                to.ok_or(KError::Corrupt)?.copy_from_slice(from.ok_or(KError::Corrupt)?);
-            }
-            PT_DYNAMIC => dynamic = Some((address, length)),
-            _ => {}
-        }
+    for s in segments {
+        read_at(fd, s.offset, &mut image.bytes()[s.address..s.address + s.in_file])?;
     }
     if let Some((address, length)) = dynamic {
         relocate(&mut image.bytes()[..size], at, address, length)?;
@@ -132,13 +173,20 @@ pub fn load(path: &str, argv: &[&str], envp: &[&str]) -> KResult<LoadedElf> {
     exec_args::write_blob(&mut image.bytes()[args..], (at + args) as u32, argv, envp);
     // The code was written through the D-cache; the I-cache may hold what was
     // here before.
-    unsafe { core::arch::asm!("fence.i") };
+    #[cfg(target_arch = "riscv32")]     // not in tests/elf
+    unsafe {
+        core::arch::asm!("fence.i")
+    };
     Ok(LoadedElf { image, entry: at + entry, args: at + args })
 }
 
 fn relocate(image: &mut [u8], base: usize, dynamic: usize, length: usize) -> KResult<()> {
+    let within = |start: usize, length: usize| {
+        let end = start.checked_add(length).filter(|&end| end <= image.len());
+        end.map(|end| start..end).ok_or(KError::Corrupt)
+    };
     let (mut table, mut bytes) = (0, 0);
-    for at in (dynamic..dynamic + length).step_by(8) {
+    for at in within(dynamic, length)?.step_by(8) {
         match word(image, at)? {
             DT_RELA => table = word(image, at + 4)? as usize,
             DT_RELASZ => bytes = word(image, at + 4)? as usize,
@@ -146,13 +194,14 @@ fn relocate(image: &mut [u8], base: usize, dynamic: usize, length: usize) -> KRe
             _ => {}
         }
     }
-    for at in (table..table + bytes).step_by(12) {
+    for at in within(table, bytes)?.step_by(12) {
         let (place, info, addend) = (word(image, at)? as usize, word(image, at + 4)?, word(image, at + 8)?);
         if info != R_RISCV_RELATIVE {
             return Err(KError::NotSupported);
         }
         let value = (base as u32).wrapping_add(addend);
-        image.get_mut(place..place + 4).ok_or(KError::Corrupt)?.copy_from_slice(&value.to_le_bytes());
+        let end = place.checked_add(4).ok_or(KError::Corrupt)?;
+        image.get_mut(place..end).ok_or(KError::Corrupt)?.copy_from_slice(&value.to_le_bytes());
     }
     Ok(())
 }

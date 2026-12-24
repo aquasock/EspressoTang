@@ -92,6 +92,11 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         return 1;
     }
 
+    // One file by two names, as /etc and /sd/etc have: copying would empty it.
+    if stat(dst, &mut dst_st) >= 0 && dst_st.kind == 1 && dst_st.ino == src_st.ino {
+        println!("mv: '{}' and '{}' are the same file", src, dst);
+        return 1;
+    }
     let in_fd = open(src, O_RDONLY);
     if in_fd < 0 {
         println!("mv: cannot open '{}'", src);

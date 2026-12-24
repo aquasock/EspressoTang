@@ -150,8 +150,8 @@ def main():
     time.sleep(0.5)
     after = used()
     check(f"{programs} programs beside a soak, {before} to {after} kB", abs(after - before) <= 16 and programs > 50)
-    # Exactly none, with directories where the shell's history file would grow.
-    history = "/root/.sh_history /tmp/.sh_history"
+    # Exactly none, with a directory where the shell's history file would grow.
+    history = "/tmp/.sh_history"
     expect(f"rm {history}; mkdir {history}", 0)     # one line: each is kept before it runs
     sh.run("echo 'ls /etc | cat > /dev/null; misbehave null > /dev/null' > /tmp/m")
     sh.run("cat /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m /tmp/m > /tmp/n")

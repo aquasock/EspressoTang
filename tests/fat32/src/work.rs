@@ -379,6 +379,11 @@ impl Work {
             18 => {
                 self.fs.sync()?;
                 sound(false);
+                // A directory in use, as one mounted elsewhere is, stays.
+                let held = self.fs.root().create("held", InodeKind::Dir)?;
+                assert_eq!(self.fs.root().unlink("HELD"), Err(KError::Busy));
+                drop(held);
+                self.fs.root().unlink("held")?;
             }
             _ => {
                 for name in ["", "a/b", "a:b", "end.", "end ", "tab\t", &"y".repeat(256)] {

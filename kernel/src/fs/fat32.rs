@@ -105,7 +105,8 @@ struct Volume {
     /// Held through every operation. The locks below are each for a moment.
     turn: Mutex<()>,
     links: Mutex<Fat>,
-    /// The files in use, by the entry that names them, so that each is one.
+    /// The files and directories in use, by the entry that names them, so that
+    /// each is one.
     files: Mutex<BTreeMap<(u32, u32), Weak<Node>>>,
     /// Counts changes to directories.
     generation: AtomicU32,
@@ -694,8 +695,8 @@ impl Found {
         unix_time(le16(&self.raw, 24), le16(&self.raw, 22))
     }
 
-    fn meta(&self) -> StatMeta {
-        meta(self.raw[11], self.cluster(), self.size(), self.mtime())
+    fn meta(&self, dir: u32) -> StatMeta {
+        meta(self.raw[11], (dir, self.slot), self.size(), self.mtime())
     }
 }
 
@@ -967,20 +968,19 @@ struct Node {
 }
 
 impl Node {
-    /// A file in use is one `Node`, however often it is looked up.
+    /// What is in use is one `Node`, however often it is looked up.
     fn new(volume: &Arc<Volume>, found: &Found, parent: u32) -> Arc<Node> {
         let home = (parent, found.slot);
         if let Some(node) = volume.in_use(home) {
             return node;
         }
         let node = Node::fresh(volume, found.raw[11], home, found.cluster(), found.size(), found.mtime());
-        if !found.directory() {
-            let mut files = volume.files.lock();
-            if files.len() >= 64 {
-                files.retain(|_, node| node.strong_count() != 0);
-            }
-            files.insert(home, Arc::downgrade(&node));
+        let mut files = volume.files.lock();
+        if files.len() >= 64 {
+            files.retain(|_, node| node.strong_count() != 0);
         }
+        files.insert(home, Arc::downgrade(&node));
+        drop(files);
         node
     }
 
@@ -1031,11 +1031,12 @@ impl Node {
     }
 }
 
-fn meta(attributes: u8, cluster: u32, size: u32, mtime: u64) -> StatMeta {
+fn meta(attributes: u8, (dir, slot): (u32, u32), size: u32, mtime: u64) -> StatMeta {
     let kind = if attributes & ATTR_DIRECTORY != 0 { InodeKind::Dir } else { InodeKind::File };
     let locked = if attributes & ATTR_READ_ONLY != 0 { 0o222 } else { 0 };
     StatMeta {
-        ino: cluster.max(1) as u64,
+        // The entry, as an empty file has no cluster; apart from the RAM's.
+        ino: 1 << 48 | (dir as u64) << 16 | slot as u64,
         size: size as u64,
         // The shell runs what it is asked to; FAT keeps no such bit.
         mode: (default_mode(kind) | 0o111) & !locked,
@@ -1062,7 +1063,7 @@ impl Inode for Node {
 
     fn meta(&self) -> StatMeta {
         let state = self.state.lock();
-        meta(self.attributes, state.first, state.size, state.mtime)
+        meta(self.attributes, state.home, state.size, state.mtime)
     }
 
     fn open_identity(&self) -> Option<u64> {
@@ -1262,18 +1263,14 @@ impl Inode for Node {
         }
     }
 
-    /// A file nothing has open, or an empty directory.
+    /// A file nothing has open, or an empty directory that is mounted nowhere.
     fn unlink(&self, name: &str) -> KResult<()> {
         let volume = &self.volume;
         let dir = self.entries()?;
         let _turn = volume.turn.lock();
         let found = volume.find(dir, name)?.ok_or(KError::NotFound)?;
-        let kept = if found.directory() {
-            Scan::new(found.cluster()).next(volume)?.is_some()
-        } else {
-            volume.in_use((dir, found.slot)).is_some()
-        };
-        if kept {
+        let full = found.directory() && Scan::new(found.cluster()).next(volume)?.is_some();
+        if full || volume.in_use((dir, found.slot)).is_some() {
             return Err(KError::Busy);
         }
         volume.begin()?;
@@ -1306,7 +1303,7 @@ impl Inode for Node {
                 // The card may be behind on a file in use.
                 let meta = match self.volume.in_use((dir, found.slot)) {
                     Some(node) => node.meta(),
-                    None => found.meta(),
+                    None => found.meta(dir),
                 };
                 return Ok(Some(DirEntry {
                     kind: if found.directory() { InodeKind::Dir } else { InodeKind::File },

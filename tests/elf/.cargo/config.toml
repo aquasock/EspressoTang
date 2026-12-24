@@ -1,0 +1,3 @@
+# Over the kernel's, which is for the board.
+[build]
+target = "x86_64-unknown-linux-gnu"

@@ -5,7 +5,7 @@ Console 138K.
 
 **Status: `sh` and some forty small programs run on the AE350 over the USB serial
 console, from a RAM filesystem. The SD card's FAT32 volume is at `/sd`,
-and can be written. No HDMI or input devices yet, and a PC has to load it.**
+and `/root` and `/etc` are kept on it. No HDMI or input devices yet, and a PC has to load it.**
 
 ## The design
 
@@ -41,9 +41,9 @@ The kernel source is
 4. `sh` runs with pipes, `/dev`, `/proc` and a RAM filesystem.
 
 It is done, and so are an SD card controller in the FPGA and the card's FAT32
-volume, reading and writing. Next, in order: programs and settings on
-the card; starting without a PC; the console on HDMI; the I2C controller and
-clock; then Bluetooth through the BL616.
+volume, with files and settings on it. Next, in order: starting without a PC;
+the console on HDMI; the I2C controller and clock; then Bluetooth through the
+BL616.
 
 ## Building and running
 
@@ -65,6 +65,12 @@ test files on the card; it writes only to free sectors and puts them back.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card
 for a PC to check. `tests/fat32/run.py` tests the FAT32 code on the PC against
 Linux and `fsck.fat`, with power cuts in the middle of writes.
+`tools/home_test.py` tests what is kept on the card, over several restarts, and
+`tests/elf` (`cargo run --release` there) tests the program loader on the PC.
+
+With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
+created only if they are missing. Programs in `/sd/bin` run by name; those of the
+kernel, in `/bin`, come first. Without a card all this is in memory.
 
 ## Project records
 

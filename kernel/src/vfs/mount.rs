@@ -1,5 +1,5 @@
 
-use super::inode::{FileSystem, Inode, InodeKind};
+use super::inode::{FileSystem, FsStat, Inode, InodeKind};
 use crate::arch::sync::Mutex;
 use crate::prelude::*;
 
@@ -154,6 +154,40 @@ pub fn mount(path: &str, fs: Arc<dyn FileSystem>) -> KResult<()> {
     }
     mounts.push(MountPoint { path: norm, fs });
     Ok(())
+}
+
+/// A directory of a file system, as one of its own.
+struct Bind {
+    fs: Arc<dyn FileSystem>,
+    root: Arc<dyn Inode>,
+}
+
+impl FileSystem for Bind {
+    fn name(&self) -> &str {
+        self.fs.name()
+    }
+    fn root(&self) -> Arc<dyn Inode> {
+        self.root.clone()
+    }
+    fn sync(&self) -> KResult<()> {
+        self.fs.sync()
+    }
+    fn stat(&self) -> FsStat {
+        self.fs.stat()
+    }
+    fn read_only(&self) -> bool {
+        self.fs.read_only()
+    }
+}
+
+/// Have the directory `from` at `to` as well.
+pub fn bind(from: &str, to: &str) -> KResult<()> {
+    let root = resolve(from)?;
+    if root.kind() != InodeKind::Dir {
+        return Err(KError::NotADirectory);
+    }
+    let (fs, _) = find_mount_and_rel(&normalize(from)?)?;
+    mount(to, unsize!(Arc::new(Bind { fs, root }) => dyn FileSystem))
 }
 
 pub fn unmount(path: &str) -> KResult<()> {

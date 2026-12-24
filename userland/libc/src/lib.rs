@@ -522,6 +522,27 @@ pub fn unlink(path: &str) -> isize {
     unsafe { syscall(10, path.as_ptr() as usize, path.len(), 0, 0, 0, 0) }
 }
 
+/// The file a command's name means: itself with a slash in it, or the first of
+/// that name in `path`'s directories. /bin counts even if `path` leaves it out,
+/// so that no setting can take every program away.
+pub fn find_program<'a>(name: &str, path: &str, out: &'a mut [u8]) -> Option<&'a str> {
+    let dirs = path.split(':').filter(|dir| !dir.is_empty()).chain(["/bin"]);
+    let mut len = 0;
+    let mut try_at = |dir: &str| {
+        let parts = [dir, if dir.is_empty() { "" } else { "/" }, name];
+        len = 0;
+        for part in parts {
+            let Some(to) = out.get_mut(len..len + part.len()) else { return false };
+            to.copy_from_slice(part.as_bytes());
+            len += part.len();
+        }
+        let mut st = StatBuf::zeroed();
+        core::str::from_utf8(&out[..len]).is_ok_and(|at| stat(at, &mut st) >= 0) && st.kind == 1
+    };
+    let found = if name.contains('/') { try_at("") } else { !name.is_empty() && dirs.into_iter().any(|dir| try_at(dir)) };
+    if found { core::str::from_utf8(&out[..len]).ok() } else { None }
+}
+
 /// Store what is still only in memory.
 pub fn sync() -> isize {
     unsafe { syscall(52, 0, 0, 0, 0, 0, 0) }
