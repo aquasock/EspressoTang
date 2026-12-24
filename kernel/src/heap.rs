@@ -5,20 +5,20 @@ use core::ptr::{self, NonNull};
 
 use linked_list_allocator::Heap;
 
-use crate::arch::sync::IrqLock;
+use crate::arch::sync::Mutex;
 
-struct KernelHeap(IrqLock<Heap>);
+struct KernelHeap(Mutex<Heap>);
 
 #[global_allocator]
-static HEAP: KernelHeap = KernelHeap(IrqLock::new(Heap::empty()));
+static HEAP: KernelHeap = KernelHeap(Mutex::new(Heap::empty()));
 
 unsafe impl GlobalAlloc for KernelHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.0.with(|h| h.allocate_first_fit(layout).map_or(ptr::null_mut(), NonNull::as_ptr))
+        self.0.lock().allocate_first_fit(layout).map_or(ptr::null_mut(), NonNull::as_ptr)
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        self.0.with(|h| h.deallocate(NonNull::new_unchecked(block), layout))
+        self.0.lock().deallocate(NonNull::new_unchecked(block), layout)
     }
 }
 
@@ -32,11 +32,12 @@ pub fn init() {
     unsafe {
         let start = &raw mut _end;
         let size = &raw const __heap_end as usize - start as usize;
-        HEAP.0.with(|h| h.init(start, size));
+        HEAP.0.lock().init(start, size);
     }
 }
 
 /// (used, total) in bytes.
 pub fn usage() -> (usize, usize) {
-    HEAP.0.with(|h| (h.used(), h.size()))
+    let heap = HEAP.0.lock();
+    (heap.used(), heap.size())
 }

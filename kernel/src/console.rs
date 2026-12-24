@@ -2,6 +2,8 @@
 
 use core::fmt::{self, Write};
 
+use crate::arch::interrupts;
+
 const DATA: *mut u32 = 0xE800_0000 as *mut u32;
 const STATUS: *mut u32 = 0xE800_0004 as *mut u32;
 const RX: *const u32 = 0xE800_0010 as *const u32;
@@ -41,9 +43,12 @@ impl Write for Uart {
     }
 }
 
-/// Takes no lock: a trap report must get out whatever was interrupted.
+/// Masks interrupts, so tasks do not mix their lines, and takes no lock: a
+/// trap report must get out whatever was interrupted.
 pub fn write(args: fmt::Arguments) {
-    let _ = Uart.write_fmt(args);
+    interrupts::critical_section(|| {
+        let _ = Uart.write_fmt(args);
+    });
 }
 
 macro_rules! print {

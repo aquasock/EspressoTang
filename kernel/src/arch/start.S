@@ -24,6 +24,9 @@ _start:
 	csrw	mtvec, t0
 	la	t0, __trap_stack_top
 	csrw	mscratch, t0
+	/* FS off: frames hold no FP registers, so an FP instruction must trap. */
+	li	t0, 3 << 13
+	csrc	mstatus, t0
 	li	t0, 3
 	csrs	MCACHE_CTL, t0
 	fence.i
@@ -36,21 +39,25 @@ _start:
 2:	call	kernel_main
 3:	j	3b
 
-	/* mscratch holds the trap stack's top, or 0 while a trap is being
-	 * handled, so a trap inside the handler is seen before it can overwrite
-	 * the first one's frame. trap_handler returns the frame to resume. */
+	/* mscratch holds the trap stack's top, or while a trap is being handled
+	 * the double-fault stack's, so a trap inside the handler is seen and does
+	 * not overwrite the first one's frame. It is never a low address: the
+	 * stack guard checks what is swapped into sp here. The handler changes tasks by changing the frame. */
 	.text
 	.balign	4
 	.globl	trap_entry
 trap_entry:
 	csrrw	sp, mscratch, sp
-	beqz	sp, nested
 	addi	sp, sp, -FRAME
+	sw	zero, 0(sp)
 	sw	x1, 4(sp)
 	.irp	n, 3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
 	sw	x\n, 4*\n(sp)
 	.endr
-	csrrw	t0, mscratch, zero
+	la	t1, __fault_stack_top
+	addi	t2, sp, FRAME
+	beq	t1, t2, nested
+	csrrw	t0, mscratch, t1
 	sw	t0, 8(sp)
 	csrr	t0, mepc
 	csrr	t1, mstatus
@@ -62,7 +69,7 @@ trap_entry:
 	sw	t3, 140(sp)
 	mv	a0, sp
 	call	trap_handler
-	mv	sp, a0
+restore:
 	la	t0, __trap_stack_top
 	csrw	mscratch, t0
 	lw	t0, 128(sp)
@@ -76,9 +83,15 @@ trap_entry:
 	lw	sp, 8(sp)
 	mret
 
+	/* void resume_frame(const TrapFrame *): leave this stack for good. */
+	.globl	resume_frame
+resume_frame:
+	csrci	mstatus, 8
+	mv	sp, a0
+	j	restore
+
 	/* A second one here has nowhere to go: stop in place. */
 nested:
-	la	sp, __fault_stack_top
 	la	t0, stopped
 	csrw	mtvec, t0
 	csrr	a0, mcause
@@ -109,7 +122,7 @@ reboot_to_rom:
 
 	/* u32 ecall_probe(void): load every register but x0, sp, gp and tp with
 	 * a value of its own, ecall, and return a mask of those that changed.
-	 * a7 = 0 is the call the handler answers by returning unchanged. */
+	 * a7 = -1 is the call the handler answers by returning unchanged. */
 	.globl	ecall_probe
 ecall_probe:
 	addi	sp, sp, -64
@@ -120,11 +133,12 @@ ecall_probe:
 	.irp	n, 1,5,6,7,8,9,10,11,12,13,14,15,16,18,19,20,21,22,23,24,25,26,27,28,29,30,31
 	li	x\n, 0x5a000000 + \n * 0x10101
 	.endr
-	li	a7, 0
+	li	a7, -1
 	ecall
 	/* a7 is free now: gather the differences in it. */
 	sw	a0, 56(sp)
 	sw	t0, 60(sp)
+	addi	a7, a7, 1
 	bnez	a7, 9f
 	.irp	n, 1,6,7,8,9,11,12,13,14,15,16,18,19,20,21,22,23,24,25,26,27,28,29,30,31
 	li	t0, 0x5a000000 + \n * 0x10101
@@ -151,7 +165,41 @@ ecall_probe:
 	addi	sp, sp, 64
 	ret
 
-	.section .bss.trap_stack, "aw", @nobits
-	.balign	16
-	.space	8192
-__trap_stack_top:
+	/* u32 register_soak(u32 *stop, u32 seed, u32 loops): give every register
+	 * but x0, sp, gp and the scratch t0 a value made from its number and the
+	 * seed, and compare them all until loops is used up or *stop is nonzero.
+	 * Returns the first register found changed, or 0. A switch may land
+	 * between any two instructions, those that check t0 included. */
+	.globl	register_soak
+register_soak:
+	addi	sp, sp, -64
+	sw	ra, 0(sp)
+	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11
+	sw	s\n, 4+4*\n(sp)
+	.endr
+	sw	tp, 52(sp)
+	.irp	n, 1,4,6,7,8,9,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+	li	x\n, \n * 0x10101
+	add	x\n, x\n, a1
+	.endr
+1:
+	.irp	n, 1,4,6,7,8,9,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+	li	t0, \n * 0x10101
+	add	t0, t0, a1
+	beq	x\n, t0, 2f
+	li	a0, \n
+	j	4f
+2:
+	.endr
+	lw	t0, 0(a0)
+	bnez	t0, 3f
+	addi	a2, a2, -1
+	bnez	a2, 1b
+3:	li	a0, 0
+4:	lw	ra, 0(sp)
+	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11
+	lw	s\n, 4+4*\n(sp)
+	.endr
+	lw	tp, 52(sp)
+	addi	sp, sp, 64
+	ret

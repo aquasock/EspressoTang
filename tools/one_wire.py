@@ -135,7 +135,11 @@ def boot(argv):
     try:
         base, image, entry = load.read_image(args.elf)
         board.drain(1.0)
-        board.wait_line(b"TinyVCMI LOAD", 5.0, echo=False)
+        try:
+            board.wait_line(b"TinyVCMI LOAD", 2.0, echo=False)
+        except load.LoadError:
+            ser.write(b"r")     # a kernel left running: its key for the boot ROM
+            board.wait_line(b"TinyVCMI LOAD", 5.0, echo=False)
         load.load(board, base, image, entry, 5)
         print(f"loaded {len(image)} bytes at {base:#x}")
         if not args.keys and args.seconds is None:

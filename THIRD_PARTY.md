@@ -6,9 +6,9 @@ derives from, and grows as code is brought in.
 
 ## Upstream EspressoOS (MIT, preserved verbatim)
 
-EspressoTang is to be ported from EspressoWatch, which descends from
+EspressoTang ports code from EspressoWatch, which descends from
 EspressoOS. EspressoOS is distributed under the MIT License, reproduced here in
-full for the upstream code the port will carry.
+full for the upstream code the port carries, so far in `kernel/src/scheduler/`.
 
 ```
 MIT License

@@ -2,7 +2,8 @@
  *
  * The kernel is loaded at the bottom of the DDR3 by the FPGA's boot ROM. The
  * heap runs from _end to __heap_end, below the 16 MiB kept for frame buffers.
- * The boot stack and the double-fault stack are in the fabric block RAM.
+ * The boot, trap and double-fault stacks are in the fabric block RAM: above
+ * every task's stack, which the hardware stack guard relies on.
  */
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
@@ -31,6 +32,7 @@ SECTIONS
 	_end = .;
 	__heap_end = ORIGIN(ddr3) + LENGTH(ddr3);
 	__fault_stack_top = ORIGIN(ram) + 4K;
+	__trap_stack_top = ORIGIN(ram) + 20K;
 	__stack_top = ORIGIN(ram) + LENGTH(ram);
 
 	/DISCARD/ : { *(.eh_frame .eh_frame_hdr) }

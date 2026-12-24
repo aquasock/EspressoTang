@@ -1,0 +1,55 @@
+//! The scheduler tick, from the machine timer.
+
+use core::arch::asm;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use super::{mtime, sync::Mutex, MTIME_HZ, PLMT};
+
+pub const TICK_HZ: u32 = 100;
+const PERIOD: u64 = MTIME_HZ / TICK_HZ as u64;
+const MTIE: usize = 1 << 7;
+
+static NEXT: Mutex<u64> = Mutex::new(0);
+static TICKS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn ticks() -> usize {
+    TICKS.load(Ordering::Relaxed)
+}
+
+/// High word to its maximum first, so no half-written value is in the past.
+fn set_compare(at: u64) {
+    let low = (PLMT + 8) as *mut u32;
+    let high = (PLMT + 12) as *mut u32;
+    unsafe {
+        high.write_volatile(u32::MAX);
+        low.write_volatile(at as u32);
+        high.write_volatile((at >> 32) as u32);
+    }
+}
+
+/// Interrupts start when the first task is resumed.
+pub fn init() {
+    let first = mtime() + PERIOD;
+    *NEXT.lock() = first;
+    set_compare(first);
+    unsafe { asm!("csrs mie, {0}", in(reg) MTIE) };
+}
+
+/// Counts every period that has passed, so time held with interrupts masked
+/// is late but not lost.
+pub(super) fn interrupt() {
+    let mut passed = 0;
+    {
+        let mut next = NEXT.lock();
+        while *next <= mtime() {
+            *next += PERIOD;
+            passed += 1;
+        }
+        set_compare(*next);
+    }
+    // One hart, interrupts masked: a load and a store are enough.
+    TICKS.store(ticks() + passed, Ordering::Relaxed);
+    if passed != 0 {
+        crate::scheduler::tick(passed as u32);
+    }
+}

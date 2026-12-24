@@ -1,9 +1,10 @@
 //! What a trap does. start.S saves the frame and resumes the one returned.
 
-use crate::{arch, console};
+use crate::{arch, console, scheduler};
 
 /// Laid out by start.S.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct TrapFrame {
     pub x: [u32; 32],
     pub mepc: u32,
@@ -15,8 +16,13 @@ pub struct TrapFrame {
 const _: () = assert!(core::mem::size_of::<TrapFrame>() == 144);
 
 const ECALL_FROM_M: u32 = 11;
-/// The call that changes nothing, for the self-test.
-const SYS_PROBE: u32 = 0;
+const TIMER_INTERRUPT: u32 = 1 << 31 | 7;
+
+/// System call numbers, in a7. Exit and Yield are EspressoOS's.
+pub const SYS_EXIT: u32 = 5;
+pub const SYS_YIELD: u32 = 14;
+/// Changes nothing, for the self-test.
+const SYS_PROBE: u32 = u32::MAX;
 
 fn cause_name(cause: u32) -> &'static str {
     match cause {
@@ -29,18 +35,27 @@ fn cause_name(cause: u32) -> &'static str {
         6 => "store address misaligned",
         7 => "store access fault",
         11 => "ecall",
+        32 => "stack overflow",
         c if c >> 31 != 0 => "unexpected interrupt",
         _ => "unknown cause",
     }
 }
 
 #[no_mangle]
-extern "C" fn trap_handler(frame: &mut TrapFrame) -> &mut TrapFrame {
-    if frame.mcause == ECALL_FROM_M && frame.x[17] == SYS_PROBE {
-        frame.mepc += 4;
-        return frame;
+extern "C" fn trap_handler(frame: &mut TrapFrame) {
+    match (frame.mcause, frame.x[17]) {
+        (TIMER_INTERRUPT, _) => arch::timer::interrupt(),
+        (ECALL_FROM_M, call @ (SYS_EXIT | SYS_YIELD | SYS_PROBE)) => {
+            frame.mepc += 4;
+            if call != SYS_PROBE {
+                scheduler::set_need_resched();
+            }
+        }
+        _ => report(frame),
     }
-    report(frame)
+    if scheduler::need_resched() {
+        scheduler::preempt_switch(frame);
+    }
 }
 
 fn report(frame: &TrapFrame) -> ! {
@@ -57,6 +72,7 @@ fn report(frame: &TrapFrame) -> ! {
         }
         println!();
     }
+    println!("  task {}", scheduler::current_for_report());
     println!("KERNEL STOPPED: back to the boot ROM");
     console::flush();
     unsafe { arch::reboot_to_rom() }

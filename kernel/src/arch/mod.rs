@@ -1,6 +1,9 @@
 //! The AE350's A25: one hart, machine mode, no MMU.
 
+pub mod context;
+pub mod interrupts;
 pub mod sync;
+pub mod timer;
 pub mod trap;
 
 use core::arch::global_asm;
@@ -8,17 +11,18 @@ use core::arch::global_asm;
 global_asm!(include_str!("start.S"));
 
 pub const MTIME_HZ: u64 = 75_000_000;
-const PLMT: usize = 0xE600_0000;
+pub const PLMT: usize = 0xE600_0000;
 
 extern "C" {
     pub fn reboot_to_rom() -> !;
     fn ecall_probe() -> u32;
+    pub fn register_soak(stop: *const u32, seed: u32, loops: u32) -> u32;
 }
 
 macro_rules! csr_read {
     ($name:literal) => {{
         let value: usize;
-        unsafe { asm!(concat!("csrr {0}, ", $name), out(reg) value, options(nomem, nostack)) };
+        unsafe { core::arch::asm!(concat!("csrr {0}, ", $name), out(reg) value, options(nomem, nostack)) };
         value
     }};
 }
