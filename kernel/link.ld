@@ -23,13 +23,19 @@ SECTIONS
 	} > ddr3
 	.rodata : ALIGN(16) { *(.rodata .rodata.*) *(.srodata .srodata.*) } > ddr3
 	.data : ALIGN(16) {
+		__data_start = .;
 		*(.data .data.*)
 		__global_pointer$ = . + 0x800;
 		*(.sdata .sdata.*)
+		. = ALIGN(4);
+		__data_end = .;
 	} > ddr3
 	.bss (NOLOAD) : ALIGN(16) {
 		__bss_start = .;
 		*(.sbss .sbss.*) *(.bss .bss.*) *(COMMON)
+		. = ALIGN(16);
+		__data_copy = .;	/* .data as it was loaded */
+		. += SIZEOF(.data);
 		. = ALIGN(16);
 		__bss_end = .;
 	} > ddr3

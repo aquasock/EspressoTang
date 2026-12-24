@@ -56,8 +56,15 @@ this repository. Use a seed reported as PASS; with seeds 1 to 9 that was seed 3.
 `tools/load_core.sh <core.fs>` loads it into a board in one-wire mode, which is
 needed again whenever the board has lost power.
 
-`make run` then loads the kernel and stays as the console. Ctrl-] leaves;
-Ctrl-\ three times sends the board back to its boot ROM whatever is running.
+The core tests the DDR3 and starts the processor by itself. Its boot ROM gives the
+PC two seconds and then starts `kernel.bin` from the root of the SD card, or
+`kernel.old` if that is missing or damaged. `make install` runs the kernel just
+built and has it write itself there, keeping the last one as `kernel.old`; or copy
+`build/kernel.bin` to the card on a PC. After a kernel has run, a crash included,
+the ROM waits for the PC. `tools/load_core.sh --hold` makes it wait from the start.
+
+`make run` loads the kernel from the PC, whatever is running, and stays as the
+console. Ctrl-] leaves; Ctrl-\ three times sends the board back to its boot ROM.
 
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on
 the board in about a minute. `tools/sd_test.py` tests the SD card driver, with the
@@ -67,6 +74,9 @@ for a PC to check. `tests/fat32/run.py` tests the FAT32 code on the PC against
 Linux and `fsck.fat`, with power cuts in the middle of writes.
 `tools/home_test.py` tests what is kept on the card, over several restarts, and
 `tests/elf` (`cargo run --release` there) tests the program loader on the PC.
+`tools/start_test.py <core.fs>` tests how the board starts by itself, and on the
+PC `tests/boot/run.py` tests the boot ROM's side of the card and
+`fpga/core/sim/hand_over.sh` the start of the processor.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

@@ -1237,7 +1237,7 @@ module top (
         .ctrl_rd(ctrl_rd), .ctrl_accept(ctrl_accept), .ctrl_own(ctrl_own), .ctrl_walign(ctrl_walign),
         .ctrl_own_x(ctrl_own_x), .ctrl_rot(ctrl_rot), .ctrl_trained(ctrl_trained),
         .ext_cmd(ext_cmd), .ext_tog(ext_tog), .ext_status(ext_status));
-    ctrl_glue #(.CPU(1)) glue (
+    ctrl_glue #(.CPU(1), .AUTO(1)) glue (
         .sys_clk(sys_clk), .pclk(pclk), .dq_q(dq_q),
         .wc_cs_n(cs_n), .wc_ras_n(ras_n), .wc_cas_n(cas_n), .wc_we_n(we_n),
         .wc_ba(ba), .wc_addr(addr), .wc_odt(odt), .wc_dq_pat(dq_pat),

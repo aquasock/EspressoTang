@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# TinyVCMI's AE350 boot ROM program, from 142f3db.
+# The boot ROM program: TinyVCMI's, from 142f3db, and a start from the SD card.
 #
 #   make                  build $(BUILD)/boot.hex
 #   make BUILD=<dir>      choose the output directory
@@ -28,11 +28,11 @@ LDFLAGS   := -nostdlib -nostartfiles -T link.ld -Wl,--gc-sections \
              -Wl,-Map,$(BUILD)/boot.map
 
 ROM_BYTES := 32768
-SOURCES   := crt0.S main.c load.c memtest.c uart.c
+SOURCES   := crt0.S main.c load.c memtest.c uart.c card.c sd.c
 
 all: $(BUILD)/boot.hex
 
-$(BUILD)/boot.elf: $(SOURCES) load.h tinyvcmi.h memtest.h \
+$(BUILD)/boot.elf: $(SOURCES) load.h card.h tinyvcmi.h memtest.h \
                    uart.h link.ld Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SOURCES) -lgcc

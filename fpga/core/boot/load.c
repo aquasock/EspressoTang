@@ -11,6 +11,7 @@
 #define QUIET_CYCLES (TV_CORE_HZ / 100)  /* line silent after a NAK */
 
 static uint32_t window;
+int tv_load_claimed;
 
 /* IEEE CRC-32 kept inverted between bytes: start at ~0, finish with ~. */
 static uint32_t crc32_byte(uint32_t crc, uint8_t byte)
@@ -19,6 +20,20 @@ static uint32_t crc32_byte(uint32_t crc, uint8_t byte)
 	for (int k = 0; k < 8; k++)
 		crc = (crc >> 1) ^ (0xedb88320u & -(crc & 1));
 	return crc;
+}
+
+uint32_t tv_crc32(uint32_t crc, const uint8_t *bytes, uint32_t count)
+{
+	while (count--)
+		crc = crc32_byte(crc, *bytes++);
+	return crc;
+}
+
+int tv_load_fits(uint32_t address, uint32_t length, uint32_t entry)
+{
+	return address >= TV_DDR3_BASE && address < DDR3_END && length != 0 &&
+	       length <= DDR3_END - address && entry >= address &&
+	       entry - address < length && !(entry & 1);
 }
 
 /* The next received byte, or -1 after timeout core cycles without one. */
@@ -111,9 +126,7 @@ static uint32_t load(void)
 	address = header[1];
 	length = header[2];
 	entry = header[3];
-	if (address < TV_DDR3_BASE || address >= DDR3_END || length == 0 ||
-	    length > DDR3_END - address || entry < address ||
-	    entry - address >= length || (entry & 1)) {
+	if (!tv_load_fits(address, length, entry)) {
 		nak(TV_LOAD_ADDRESS);
 		return 0;
 	}
@@ -176,9 +189,12 @@ uint32_t tv_load_poll(uint32_t cycles)
 		if (!(value & TV_UART_RX_VALID))
 			continue;
 		window = window >> 8 | (value & 0xff) << 24;
+		if (window >> 8 == 0x1c1c1c)
+			tv_load_claimed = 1;
 		if (window == TV_LOAD_MAGIC) {
 			uint32_t entry;
 
+			tv_load_claimed = 1;
 			tv_load_reset();
 			entry = load();
 			tv_load_reset();

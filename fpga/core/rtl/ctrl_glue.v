@@ -32,6 +32,9 @@
 //                   good and, 2^HAND_LOG2 sys_clk later, when wr_core's reply
 //                   has left the pin, raise cpu_run; ignored otherwise
 //
+// With AUTO 1 the same hand-over follows the test's first whole pass, if no
+// word was wrong. After an error the link stays, to say what went wrong.
+//
 // With CPU 1 the x_ port is a second client of the controller, the AE350's
 // (fpga/ae350_ddr3/ahb_ddr3.v), held in reset (x_rst) until the hand-over.
 // cpu_run, on sys_clk, lets the AE350 run and gives it the UART; it never
@@ -55,7 +58,8 @@ module ctrl_glue #(
     parameter integer R_LOG2 = 20,
     parameter integer SNAP_LOG2 = 10,   // PCLK between status snapshots
     parameter integer CPU = 0,          // 1: the x_ port and command 0x3C 0x50
-    parameter integer HAND_LOG2 = 20    // sys_clk from the hand-over to cpu_run: 21 ms
+    parameter integer HAND_LOG2 = 20,   // sys_clk from the hand-over to cpu_run: 21 ms
+    parameter integer AUTO = 0          // 1: hand over by itself (EspressoTang)
 ) (
     input  wire         sys_clk,
     input  wire         pclk,
@@ -117,6 +121,9 @@ module ctrl_glue #(
     reg       bist_en = 1'b1, bist_clr = 1'b0;
     reg       cpu_own = 1'b0;           // the controller is the x_ port's, for good
     reg       hand_req = 1'b0;          // 0x50 seen: the test held, its reads draining
+    reg       auto_go = 1'b0;           // the test's first pass found no error
+    wire [15:0] b_passes;
+    wire        b_err_seen;
     reg [7:0] cmd_p = 8'd0;
     always @(posedge pclk) begin
         tog_p <= {tog_p[1:0], ext_tog};
@@ -131,6 +138,8 @@ module ctrl_glue #(
                 4'h5: if (CPU != 0 && ctrl_own) hand_req <= 1'b1;
                 default: ;
             endcase
+        auto_go <= ctrl_own && walign_ok && b_passes[0] && !b_err_seen;
+        if (AUTO != 0 && CPU != 0 && auto_go) hand_req <= 1'b1;
     end
     reg ld_rst = 1'b1;
     always @(posedge pclk) begin
@@ -242,10 +251,8 @@ module ctrl_glue #(
 
     // ---- the memory test ------------------------------------------------
     wire [3:0]   b_state;
-    wire [15:0]  b_passes;
     wire [31:0]  b_written, b_checked;
     wire [127:0] b_lane_err;
-    wire         b_err_seen;
     wire [24:0]  b_err_addr;
     wire [255:0] b_err_diff;
     wire [511:0] b_pin_err, b_beat_err, b_elog;

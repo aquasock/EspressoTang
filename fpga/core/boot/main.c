@@ -5,7 +5,9 @@
  * the EXTS window and tests the block RAM and the DDR3 on the RAM port with
  * the A25 caches off and then on, leaves the caches on, and then waits for
  * a program on the UART (the load protocol in tinyvcmi.h), reporting once a
- * second until one starts to arrive:
+ * second until one starts to arrive. After power-up it waits two seconds and
+ * then starts the kernel on the SD card (card.h); if there is none, or the PC
+ * claimed the board, or a program ran before, it goes on waiting:
  *
  *   TinyVCMI AE350 C OK UNC=<cycles> CAC=<cycles>
  *   TinyVCMI DDR3 OK 1024M-64K CAC=<cycles>
@@ -22,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "card.h"
 #include "load.h"
 #include "memtest.h"
 #include "tinyvcmi.h"
@@ -35,6 +38,9 @@ int main(void);
 
 #define DDR3 ((volatile uint32_t *)TV_DDR3_BASE)
 #define DDR3_WORDS (TV_DDR3_BYTES / 4)
+/* In TV_SCRATCH while a program runs: only the core's own reset clears it, so
+ * a kernel that failed is not started again and again. */
+#define RAN 0x52414e21u
 #define SPAN_WORDS (64u << 10 >> 2)	/* 64 KiB */
 
 static void wait_cycles(uint32_t count)
@@ -78,11 +84,13 @@ int main(void)
 	struct tv_result regs = {0}, uncached = {0}, cached = {0};
 	struct tv_result sd_uncached = {0}, sd_cached = {0};
 	uint32_t start, uncached_cycles, cached_cycles, ddr3_cycles;
-	int bad;
+	int bad, wait = 2;
 
 	/* A program that left the UART in link mode restarts the ROM; its
 	 * last text is sent before this write completes. */
 	TV_UART_CTRL = 0;
+	if (TV_SCRATCH == RAN)
+		wait = 0;
 	tv_put_str("\r\nTinyVCMI AE350 boot ROM\r\n");
 	test_registers(&regs);
 
@@ -134,7 +142,12 @@ int main(void)
 		tv_put_hex(ddr3_cycles);
 		tv_put_str("\r\nTinyVCMI LOAD\r\n");
 		entry = tv_load_poll(TV_CORE_HZ);
+		if (tv_load_claimed)
+			wait = 0;
+		else if (!entry && wait && --wait == 0)
+			entry = tv_card_load();
 		if (entry) {
+			TV_SCRATCH = RAN;
 			__asm__ volatile("fence.i" ::: "memory");
 			((void (*)(void))(uintptr_t)entry)();
 		}

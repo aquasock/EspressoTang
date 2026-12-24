@@ -36,7 +36,17 @@ _start:
 	sw	zero, 0(t0)
 	addi	t0, t0, 4
 	j	1b
-2:	call	kernel_main
+	/* /dev/kernel gives out the image as it was loaded. */
+2:	la	t0, __data_start
+	la	t1, __data_end
+	la	t2, __data_copy
+4:	bgeu	t0, t1, 5f
+	lw	t3, 0(t0)
+	sw	t3, 0(t2)
+	addi	t0, t0, 4
+	addi	t2, t2, 4
+	j	4b
+5:	call	kernel_main
 3:	j	3b
 
 	/* mscratch holds the trap stack's top, or while a trap is being handled

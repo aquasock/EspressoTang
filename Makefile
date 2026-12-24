@@ -7,11 +7,12 @@ APPS   := $(basename $(notdir $(wildcard userland/apps/src/bin/*.rs)))
 # target.
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
-.PHONY: all userland run
+.PHONY: all userland run install
 all: userland
 	cargo build --release --locked
 	python3 tools/check_image.py $(KERNEL)
 	sha256sum $(KERNEL)
+	python3 tools/kernel_file.py $(KERNEL) build/kernel.bin
 
 # Every program goes into the kernel's image, for init to put in /bin.
 userland:
@@ -20,6 +21,10 @@ userland:
 	cp $(APPS:%=userland/target/$(TARGET)/%) build/bin/
 	python3 tools/check_image.py build/bin/* | tail -n 3
 
-# The board in one-wire mode, a core loaded and its DDR3 handed over.
+# The board in one-wire mode, a core loaded.
 run: all
 	python3 tools/one_wire.py boot $(KERNEL)
+
+# Run it, and have the board start it from the SD card from now on.
+install: all
+	python3 tools/install_kernel.py $(KERNEL)

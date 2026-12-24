@@ -12,6 +12,7 @@ mod prelude;
 mod arch;
 mod fs;
 mod heap;
+mod image;
 mod init;
 mod ktest;
 mod scheduler;

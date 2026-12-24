@@ -5,6 +5,7 @@
     tools/one_wire.py listen [seconds]
     tools/one_wire.py run <elf> [load_ae350.py options]
     tools/one_wire.py boot <elf> [--run COMMAND]... [--seconds N]
+    tools/one_wire.py start [--hold]
 
 In one-wire mode the BL616 poses as an FT2232C.  Linux caps that type at
 3 Mbaud and silently gives 9600 for anything above, but the bridge itself
@@ -17,6 +18,9 @@ from the checkout beside this one (TINYVCMI overrides its path).
 times sends the board back to its boot ROM. With --run
 or --seconds it is not interactive: it gives the shell each COMMAND in turn,
 with N seconds for each (default 30), and exits with the last one's status.
+
+`start` shows how a core that was just loaded starts, until a kernel from the
+SD card runs or the boot ROM waits for the PC; --hold makes it wait.
 """
 import argparse
 import ctypes
@@ -126,6 +130,7 @@ def console(ser):
         print()
 
 
+CLAIM = b"\x1c\x1c\x1c"         # Ctrl-\ three times
 PROMPT = re.compile(rb"[#$] (\x1b\[0m)?$")
 
 
@@ -170,6 +175,31 @@ class Shell:
         return self.finish(seconds)
 
 
+def start(hold):
+    """Show what the board says from its core's start; see the top."""
+    text, held = b"", False
+    with open_port(timeout=0.05) as ser:
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            data = ser.read(max(1, ser.in_waiting))
+            sys.stdout.write(data.decode("ascii", "replace"))
+            sys.stdout.flush()
+            text += data
+            # Not before the ROM has the port: until then it is the DDR3's.
+            if hold and not held and b"TinyVCMI AE350 C OK" in text:
+                ser.write(CLAIM)
+                held = True
+            if b"TinyVCMI RUN " in text:
+                return 0
+            waiting = text.rsplit(b"card: ", 1)[-1] if b"card: " in text else text if held else b""
+            if waiting.count(b"TinyVCMI LOAD") >= (4 if held else 1):
+                print("the boot ROM waits for the PC")
+                return 0
+            if b"BAD " in text:
+                return 1
+    return 1
+
+
 def boot(argv):
     parser = argparse.ArgumentParser(prog="one_wire.py boot")
     parser.add_argument("elf")
@@ -181,12 +211,11 @@ def boot(argv):
     board = load.Board(ser)
     try:
         base, image, entry = load.read_image(args.elf)
+        # The way out of a running kernel, and what stops the boot ROM from
+        # starting the card's.
+        ser.write(CLAIM)
         board.drain(1.0)
-        try:
-            board.wait_line(b"TinyVCMI LOAD", 2.0, echo=False)
-        except load.LoadError:
-            ser.write(b"\x1c\x1c\x1c")     # a kernel left running: its way out
-            board.wait_line(b"TinyVCMI LOAD", 5.0, echo=False)
+        board.wait_line(b"TinyVCMI LOAD", 5.0, echo=False)
         load.load(board, base, image, entry, 5)
         print(f"loaded {len(image)} bytes at {base:#x}")
         if not args.run and args.seconds is None:
@@ -206,7 +235,7 @@ def boot(argv):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run", "boot"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run", "boot", "start"):
         sys.exit(__doc__)
     if sys.argv[1] == "listen":
         end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 5)
@@ -215,6 +244,8 @@ def main():
                 sys.stdout.buffer.write(ser.read(4096))
                 sys.stdout.flush()
         return 0
+    if sys.argv[1] == "start":
+        return start("--hold" in sys.argv[2:])
     if sys.argv[1] == "boot":
         return boot(sys.argv[2:])
     load_ae350 = loader()
