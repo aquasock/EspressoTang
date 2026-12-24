@@ -6,7 +6,7 @@ use crate::fs::{exec, fat32::Fat32, procfs::ProcFs, ramfs::RamFs};
 use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::{self, FileSystem, OpenFlags};
-use crate::{sd, tty};
+use crate::{sd, starts, tty};
 
 include!(concat!(env!("OUT_DIR"), "/programs.rs"));
 
@@ -19,13 +19,16 @@ const SETTINGS: &[(&str, &str)] = &[
         export PATH=/bin:/sd/bin\nexport TERM=xterm\n"),
 ];
 
-fn write_file(path: &str, data: &[u8]) -> KResult<()> {
+pub fn write_file(path: &str, data: &[u8]) -> KResult<()> {
     let fd = vfs::open(path, OpenFlags(OpenFlags::WRONLY.0 | OpenFlags::CREATE.0 | OpenFlags::TRUNC.0))?;
-    let mut done = 0;
-    while done < data.len() {
-        done += vfs::write(fd, &data[done..])?;
-    }
-    vfs::close(fd)
+    let written = (|| {
+        let mut done = 0;
+        while done < data.len() {
+            done += vfs::write(fd, &data[done..])?;
+        }
+        Ok(())
+    })();
+    written.and(vfs::close(fd))
 }
 
 fn set_up() -> KResult<()> {
@@ -107,7 +110,11 @@ pub fn run(_: usize) {
     set_up().expect("the root filesystem");
     println!("stack guard {}", if context::stack_guard_on() { "on" } else { "ABSENT" });
     println!("{} programs in /bin", PROGRAMS.len());
-    set_up_home(mount_card());
+    let card = mount_card();
+    set_up_home(card);
+    if card {
+        starts::record();
+    }
     loop {
         // With no environment, it reads /etc/profile.
         let shell = exec::prepare("/bin/sh", &["sh"], &[])

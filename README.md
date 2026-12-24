@@ -3,9 +3,10 @@
 EspressoOS, a Unix-like operating system in `no_std` Rust, for the Sipeed Tang
 Console 138K.
 
-**Status: `sh` and some forty small programs run on the AE350 over the USB serial
-console, from a RAM filesystem. The SD card's FAT32 volume is at `/sd`,
-and `/root` and `/etc` are kept on it. No HDMI or input devices yet, and a PC has to load it.**
+**Status: the board starts by itself, the core from its flash and the kernel from
+the SD card. `sh` and some forty small programs run on the AE350 over the USB
+serial console. The card's FAT32 volume is at `/sd`, and `/root` and `/etc` are
+kept on it. No HDMI or input devices yet.**
 
 ## The design
 
@@ -75,6 +76,7 @@ test files on the card; it writes only to free sectors and puts them back.
 for a PC to check. `tests/fat32/run.py` tests the FAT32 code on the PC against
 Linux and `fsck.fat`, with power cuts in the middle of writes.
 `tools/home_test.py` tests what is kept on the card, over several restarts, and
+`tools/starts_test.py` the record of starts, and
 `tests/elf` (`cargo run --release` there) tests the program loader on the PC.
 `tools/start_test.py <core.fs>` tests how the board starts by itself, and on the
 PC `tests/boot/run.py` tests the boot ROM's side of the card and
@@ -83,6 +85,8 @@ PC `tests/boot/run.py` tests the boot ROM's side of the card and
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the
 kernel, in `/bin`, come first. Without a card all this is in memory.
+`/sd/starts.txt` gets a line at every start of the system and keeps the last
+hundred.
 
 ## Project records
 

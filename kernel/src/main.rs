@@ -19,6 +19,7 @@ mod scheduler;
 mod sd;
 mod selftest;
 mod soak;
+mod starts;
 mod syscall;
 mod tty;
 mod user_heap;
