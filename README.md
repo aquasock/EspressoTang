@@ -54,6 +54,12 @@ unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
 `fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9` builds the FPGA core, one
 placement for each seed, in about an hour. It needs TinyVCMI and Tang-Build beside
 this repository. Use a seed reported as PASS; with seeds 1 to 9 that was seed 3.
+The board runs from either USB-C port. The power port's data lines go to the
+FPGA; the OTG port's go to the BL616, which is Sipeed's USB debugger when a PC is
+there. The BL616 must hold no firmware that takes the SD card, as TinyTang and
+TangCore do: with its application area blank the board starts from a wall
+supply too (records BRD-004 and BRD-005).
+
 `tools/load_core.sh <core.fs>` loads it into a board in one-wire mode until its
 power is cut. `tools/flash_core.py write <core.fs>` puts it in the flash the FPGA
 loads itself from at power-up, and checks it, in about five minutes. Save what is
