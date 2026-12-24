@@ -8,7 +8,9 @@ derives from, and grows as code is brought in.
 
 EspressoTang ports code from EspressoWatch, which descends from
 EspressoOS. EspressoOS is distributed under the MIT License, reproduced here in
-full for the upstream code the port carries, so far in `kernel/src/scheduler/`.
+full for the upstream code the port carries, in `kernel/src/scheduler/`,
+`kernel/src/syscall/`, `kernel/src/vfs/`, `kernel/src/fs/`,
+`kernel/src/prelude.rs`, `kernel/src/user_heap.rs` and `userland/`.
 
 ```
 MIT License
@@ -35,3 +37,11 @@ SOFTWARE.
 ```
 
 Upstream: https://github.com/JorgeGBeltre/EspressoOS
+
+## Rust crates linked into the kernel
+
+Used unmodified, from crates.io, at the versions in `Cargo.lock`:
+
+- `linked_list_allocator`, Copyright (c) 2016 Philipp Oppermann, Apache-2.0 or
+  MIT
+- `portable-atomic` and `portable-atomic-util`, Apache-2.0 or MIT

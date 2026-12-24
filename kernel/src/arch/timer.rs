@@ -16,6 +16,21 @@ pub fn ticks() -> usize {
     TICKS.load(Ordering::Relaxed)
 }
 
+pub fn uptime_ms() -> u64 {
+    mtime() / (MTIME_HZ / 1000)
+}
+
+/// Microseconds to add to the uptime for the time of day; 1970 until it is set.
+static WALL_OFFSET: Mutex<u64> = Mutex::new(0);
+
+pub fn wall_us() -> u64 {
+    mtime() / (MTIME_HZ / 1_000_000) + *WALL_OFFSET.lock()
+}
+
+pub fn set_wall_seconds(seconds: u64) {
+    *WALL_OFFSET.lock() = (seconds * 1_000_000).saturating_sub(mtime() / (MTIME_HZ / 1_000_000));
+}
+
 /// High word to its maximum first, so no half-written value is in the past.
 fn set_compare(at: u64) {
     let low = (PLMT + 8) as *mut u32;
@@ -52,4 +67,5 @@ pub(super) fn interrupt() {
     if passed != 0 {
         crate::scheduler::tick(passed as u32);
     }
+    crate::tty::poll();
 }

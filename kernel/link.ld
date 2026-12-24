@@ -16,7 +16,11 @@ MEMORY
 
 SECTIONS
 {
-	.text : { KEEP(*(.text.start)) *(.text .text.*) } > ddr3
+	.text : {
+		__text_start = .;
+		KEEP(*(.text.start)) *(.text .text.*)
+		__text_end = .;
+	} > ddr3
 	.rodata : ALIGN(16) { *(.rodata .rodata.*) *(.srodata .srodata.*) } > ddr3
 	.data : ALIGN(16) {
 		*(.data .data.*)
@@ -32,7 +36,7 @@ SECTIONS
 	_end = .;
 	__heap_end = ORIGIN(ddr3) + LENGTH(ddr3);
 	__fault_stack_top = ORIGIN(ram) + 4K;
-	__trap_stack_top = ORIGIN(ram) + 20K;
+	__trap_stack_top = ORIGIN(ram) + 28K;
 	__stack_top = ORIGIN(ram) + LENGTH(ram);
 
 	/DISCARD/ : { *(.eh_frame .eh_frame_hdr) }

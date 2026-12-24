@@ -4,7 +4,7 @@
 
     tools/one_wire.py listen [seconds]
     tools/one_wire.py run <elf> [load_ae350.py options]
-    tools/one_wire.py boot <elf> [--keys KEYS] [--seconds N]
+    tools/one_wire.py boot <elf> [--run COMMAND]... [--seconds N]
 
 In one-wire mode the BL616 poses as an FT2232C.  Linux caps that type at
 3 Mbaud and silently gives 9600 for anything above, but the bridge itself
@@ -13,14 +13,16 @@ rate is then set with that request over libusb, which needs no claim on the
 interface and leaves the tty in use.  `run` uses TinyVCMI's program loader
 from the checkout beside this one (TINYVCMI overrides its path).
 
-`boot` loads the kernel and stays as its console; Ctrl-] leaves. With --keys
-or --seconds it is not interactive: it types KEYS once the kernel's key list
-appears, and ends when the boot ROM is back or after N seconds (default 30).
+`boot` loads the kernel and stays as its console; Ctrl-] leaves, and Ctrl-\\ three
+times sends the board back to its boot ROM. With --run
+or --seconds it is not interactive: it gives the shell each COMMAND in turn,
+with N seconds for each (default 30), and exits with the last one's status.
 """
 import argparse
 import ctypes
 import glob
 import os
+import re
 import select
 import sys
 import termios
@@ -123,10 +125,54 @@ def console(ser):
         print()
 
 
+PROMPT = re.compile(rb"[#$] (\x1b\[0m)?$")
+
+
+class Shell:
+    """The board's shell, driven a command at a time and echoed to stdout."""
+
+    def __init__(self, ser):
+        self.ser, self.pending, self.log = ser, b"", b""
+
+    def wait(self, pattern, seconds):
+        """Text up to the end of `pattern`'s match."""
+        end = time.monotonic() + seconds
+        while True:
+            match = re.search(pattern, self.pending)
+            if match:
+                text, self.pending = self.pending[:match.end()], self.pending[match.end():]
+                return text.decode("utf-8", "replace")
+            if time.monotonic() > end:
+                raise OSError(f"no {pattern!r} in {seconds} s after {self.pending[-300:]!r}")
+            self.read()
+
+    def read(self):
+        data = self.ser.read(max(1, self.ser.in_waiting))
+        self.pending += data
+        self.log += data
+        sys.stdout.write(data.decode("utf-8", "replace"))
+        sys.stdout.flush()
+
+    def start(self, command):
+        self.ser.write(command.encode() + b"; echo status=$?\r")
+
+    def finish(self, seconds=30):
+        """Wait for the command's end; return its status and output."""
+        text = self.wait(rb"status=-?\d+\r?\n", seconds)
+        self.wait(PROMPT, 5)
+        body, status = text.rsplit("status=", 1)
+        # What follows the echoed command line.
+        return int(status), body.split("status=$?", 1)[-1]
+
+    def run(self, command, seconds=30):
+        self.start(command)
+        return self.finish(seconds)
+
+
 def boot(argv):
     parser = argparse.ArgumentParser(prog="one_wire.py boot")
     parser.add_argument("elf")
-    parser.add_argument("--keys", default="")
+    parser.add_argument("--run", action="append", default=[], metavar="COMMAND")
     parser.add_argument("--seconds", type=float)
     args = parser.parse_args(argv)
     load = loader()
@@ -138,24 +184,19 @@ def boot(argv):
         try:
             board.wait_line(b"TinyVCMI LOAD", 2.0, echo=False)
         except load.LoadError:
-            ser.write(b"r")     # a kernel left running: its key for the boot ROM
+            ser.write(b"\x1c\x1c\x1c")     # a kernel left running: its way out
             board.wait_line(b"TinyVCMI LOAD", 5.0, echo=False)
         load.load(board, base, image, entry, 5)
         print(f"loaded {len(image)} bytes at {base:#x}")
-        if not args.keys and args.seconds is None:
+        if not args.run and args.seconds is None:
             console(ser)
             return 0
-        keys = args.keys.encode()
-        for line in board.lines(time.monotonic() + (args.seconds or 30.0)):
-            print(line.decode("utf-8", "replace"), flush=True)
-            if line.startswith(b"keys:"):
-                ser.write(keys)
-            if line.startswith(b"TinyVCMI LOAD"):
-                return 0
-        if keys:
-            print("FAIL: the boot ROM did not come back")
-            return 1
-        return 0
+        shell = Shell(ser)
+        shell.wait(PROMPT, args.seconds or 30)
+        status = 0
+        for command in args.run:
+            status = shell.run(command, args.seconds or 30)[0]
+        return status
     except (OSError, load.LoadError) as error:
         print(f"FAIL: {error}")
         return 1

@@ -3,7 +3,9 @@
 EspressoOS, a Unix-like operating system in `no_std` Rust, for the Sipeed Tang
 Console 138K.
 
-**Status: planning. There is no code here yet and nothing has run.**
+**Status: `sh` and some forty small programs run on the AE350 over the USB serial
+console, from a RAM filesystem. No SD card, HDMI or input devices yet, and a PC
+has to load it.**
 
 ## The design
 
@@ -41,6 +43,18 @@ The kernel source is
 After it, in order: an SD card controller in the FPGA, starting without a PC,
 the console on HDMI, the I2C controller and clock, then Bluetooth through the
 BL616.
+
+## Building and running
+
+`make` builds `userland/` and then the kernel, which carries the programs and
+unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
+
+`make run` loads it into a board in one-wire mode whose FPGA runs TinyVCMI's
+AE350 core with its DDR3 handed over, and stays as the console. Ctrl-] leaves;
+Ctrl-\ three times sends the board back to its boot ROM whatever is running.
+
+`tools/shell_test.py` tests the shell, its programs and the kernel under them on
+the board in about a minute.
 
 ## Project records
 

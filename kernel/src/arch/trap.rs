@@ -1,6 +1,7 @@
 //! What a trap does. start.S saves the frame and resumes the one returned.
 
-use crate::{arch, console, scheduler};
+use crate::scheduler::process;
+use crate::{arch, console, scheduler, syscall};
 
 /// Laid out by start.S.
 #[repr(C)]
@@ -18,11 +19,21 @@ const _: () = assert!(core::mem::size_of::<TrapFrame>() == 144);
 const ECALL_FROM_M: u32 = 11;
 const TIMER_INTERRUPT: u32 = 1 << 31 | 7;
 
-/// System call numbers, in a7. Exit and Yield are EspressoOS's.
-pub const SYS_EXIT: u32 = 5;
-pub const SYS_YIELD: u32 = 14;
+/// The kernel's own calls, honoured only from its own code.
+pub const SYS_YIELD: u32 = 1;
+/// The end of a system call: a0 points at the frame to resume.
+pub const SYS_RETURN: u32 = 2;
 /// Changes nothing, for the self-test.
 const SYS_PROBE: u32 = u32::MAX;
+
+extern "C" {
+    static __text_start: u8;
+    static __text_end: u8;
+}
+
+pub fn in_kernel_text(address: u32) -> bool {
+    (&raw const __text_start as u32..&raw const __text_end as u32).contains(&address)
+}
 
 fn cause_name(cause: u32) -> &'static str {
     match cause {
@@ -43,19 +54,44 @@ fn cause_name(cause: u32) -> &'static str {
 
 #[no_mangle]
 extern "C" fn trap_handler(frame: &mut TrapFrame) {
+    let in_kernel = in_kernel_text(frame.mepc);
     match (frame.mcause, frame.x[17]) {
         (TIMER_INTERRUPT, _) => arch::timer::interrupt(),
-        (ECALL_FROM_M, call @ (SYS_EXIT | SYS_YIELD | SYS_PROBE)) => {
-            frame.mepc += 4;
-            if call != SYS_PROBE {
+        (ECALL_FROM_M, call) if in_kernel => match call {
+            SYS_YIELD => {
+                frame.mepc += 4;
                 scheduler::set_need_resched();
             }
-        }
+            SYS_RETURN => *frame = unsafe { *(frame.x[10] as *const TrapFrame) },
+            SYS_PROBE => frame.mepc += 4,
+            _ => report(frame),
+        },
+        (ECALL_FROM_M, _) => syscall::enter(frame),
+        _ if !in_kernel && scheduler::current_task_is_user() => program_fault(frame),
         _ => report(frame),
     }
-    if scheduler::need_resched() {
-        scheduler::preempt_switch(frame);
+    loop {
+        if scheduler::need_resched() {
+            scheduler::preempt_switch(frame);
+        }
+        if !process::check_signals(frame) {
+            break;
+        }
     }
+}
+
+/// End the program, with the status a shell shows for the signal.
+fn program_fault(frame: &TrapFrame) {
+    let (pid, _, name) = process::fault_caller_info();
+    println!("{name}[{pid}]: {} at {:08x}, address {:08x}, sp {:08x}",
+        cause_name(frame.mcause), frame.mepc, frame.mtval, frame.x[2]);
+    let signal = match frame.mcause {
+        2 => 4,
+        3 => 5,
+        0 | 4 | 6 => 7,
+        _ => 11,
+    };
+    process::terminate_current_on_fault(128 + signal);
 }
 
 fn report(frame: &TrapFrame) -> ! {

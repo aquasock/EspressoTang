@@ -1,11 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-KERNEL := target/riscv32imc-unknown-none-elf/release/espressotang
+TARGET := riscv32imc-unknown-none-elf/release
+KERNEL := target/$(TARGET)/espressotang
+APPS   := $(basename $(notdir $(wildcard userland/apps/src/bin/*.rs)))
 
-.PHONY: all run
-all:
+# rustup's cargo, which reads rust-toolchain.toml; a distribution's lacks the
+# target.
+export PATH := $(HOME)/.cargo/bin:$(PATH)
+
+.PHONY: all userland run
+all: userland
 	cargo build --release --locked
 	python3 tools/check_image.py $(KERNEL)
 	sha256sum $(KERNEL)
+
+# Every program goes into the kernel's image, for init to put in /bin.
+userland:
+	cd userland && cargo build --release --locked
+	rm -rf build/bin && mkdir -p build/bin
+	cp $(APPS:%=userland/target/$(TARGET)/%) build/bin/
+	python3 tools/check_image.py build/bin/* | tail -n 3
 
 # The board in one-wire mode, a core loaded and its DDR3 handed over.
 run: all

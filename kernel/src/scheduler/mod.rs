@@ -11,10 +11,11 @@ use crate::arch::context;
 use crate::arch::interrupts;
 use crate::arch::sync::Mutex;
 use crate::arch::timer;
-use crate::arch::trap::{TrapFrame, SYS_EXIT, SYS_YIELD};
+use crate::arch::trap::{TrapFrame, SYS_YIELD};
 use crate::prelude::*;
 
 mod policy;
+pub mod process;
 pub mod task;
 
 use task::{Task, TaskState, Tid};
@@ -95,36 +96,66 @@ pub fn spawn(
     stack_size: usize,
     priority: u8,
 ) -> KResult<Tid> {
+    let tid = spawn_blocked(name, entry, arg, stack_size, priority)?;
+    unblock_task(tid);
+    Ok(tid)
+}
+
+/// Make a task that waits for `unblock_task`, so that its process can be
+/// registered before it runs.
+pub fn spawn_blocked(
+    name: &str,
+    entry: fn(usize),
+    arg: usize,
+    stack_size: usize,
+    priority: u8,
+) -> KResult<Tid> {
     let tid = with_sched(|s| {
         s.next_tid += 1;
         s.next_tid - 1
     })
     .ok_or(KError::NotSupported)?;
     // Outside the lock: painting a large stack takes a while.
-    let task = Task::new(tid, name, entry, arg, stack_size, priority)?;
-    with_sched(|s| {
-        s.tasks.insert(tid, task);
-        s.ready.push(tid);
-    });
+    let mut task = Task::new(tid, name, entry, arg, stack_size, priority)?;
+    task.state = TaskState::Blocked;
+    with_sched(|s| s.tasks.insert(tid, task));
     Ok(tid)
 }
 
-fn ecall(number: u32) {
-    unsafe { core::arch::asm!("ecall", in("a7") number) };
-}
-
 pub fn yield_now() {
-    ecall(SYS_YIELD);
+    unsafe { core::arch::asm!("ecall", in("a7") SYS_YIELD) };
 }
 
-pub fn exit(code: i32) -> ! {
+/// Take the running task out for good. It is gone at the next switch, so the
+/// caller finishes its business with interrupts masked.
+pub fn mark_zombie(code: i32) {
     with_sched(|s| {
         if let Some(t) = s.park_current(TaskState::Zombie) {
             t.exit_code = code;
         }
     });
-    ecall(SYS_EXIT);
+}
+
+/// End a kernel task.
+pub fn exit(code: i32) -> ! {
+    interrupts::disable();
+    mark_zombie(code);
+    yield_now();
     unreachable!("an exited task was resumed");
+}
+
+static RESTART_SYSCALL: AtomicBool = AtomicBool::new(false);
+
+/// Leave the current call's frame as it is: the program makes the call again.
+pub fn set_restart_syscall() {
+    RESTART_SYSCALL.store(true, Ordering::Relaxed);
+}
+
+/// Read and clear; system calls run with interrupts masked.
+pub fn take_restart_syscall() -> bool {
+    let set = RESTART_SYSCALL.load(Ordering::Relaxed);
+    RESTART_SYSCALL.store(false, Ordering::Relaxed);
+    set
 }
 
 /// `passed` periods have gone by, more than one if interrupts were masked.
@@ -152,23 +183,34 @@ static SLEEPERS: Mutex<Vec<(usize, Tid)>> = Mutex::new(Vec::new());
 /// Block the caller until the tick counter reaches `deadline`. It is absolute,
 /// so a loop that adds a period to its last deadline does not drift.
 pub fn sleep_until_tick(deadline: usize) {
+    sleep_until_tick_noswitch(deadline);
+    yield_now();
+}
+
+fn sleep_until_tick_noswitch(deadline: usize) {
     if deadline <= timer::ticks() {
         return;
     }
-    {
-        // The entry and the block under one lock: a wake between them would be
-        // discarded, and the task would never run again.
-        let mut waiters = SLEEPERS.lock();
-        waiters.push((deadline, current()));
-        block_current_noswitch();
-    }
-    yield_now();
+    // The entry and the block under one lock: a wake between them would be
+    // discarded, and the task would never run again.
+    let mut waiters = SLEEPERS.lock();
+    let tid = current();
+    // A sleep cut short by a signal leaves its entry behind.
+    waiters.retain(|&(_, t)| t != tid);
+    waiters.push((deadline, tid));
+    block_current_noswitch();
 }
 
 /// Sleep for at least `ms`, rounded up to whole ticks.
 pub fn sleep_ms(ms: u64) {
+    sleep_ms_noswitch(ms);
+    yield_now();
+}
+
+/// The same for a system call, which switches as it returns.
+pub fn sleep_ms_noswitch(ms: u64) {
     let ticks = (ms * timer::TICK_HZ as u64).div_ceil(1000).max(1) as usize;
-    sleep_until_tick(timer::ticks() + ticks);
+    sleep_until_tick_noswitch(timer::ticks() + ticks);
 }
 
 fn wake_sleepers() {
@@ -192,6 +234,48 @@ pub fn block_current_noswitch() {
         s.park_current(TaskState::Blocked);
     });
     set_need_resched();
+}
+
+pub fn block_task(tid: Tid) {
+    with_sched(|s| {
+        if let Some(t) = s.tasks.get_mut(&tid) {
+            // An exited task stays exited: nothing could wake it from Blocked.
+            if t.state != TaskState::Zombie {
+                t.state = TaskState::Blocked;
+            }
+        }
+        s.ready.retain(|x| *x != tid);
+    });
+    set_need_resched();
+}
+
+pub fn set_task_priority(tid: Tid, priority: u8) {
+    with_sched(|s| {
+        if let Some(t) = s.tasks.get_mut(&tid) {
+            t.priority = priority.clamp(1, 40);
+        }
+    });
+}
+
+pub fn set_task_user(tid: Tid, is_user: bool) {
+    with_sched(|s| {
+        if let Some(t) = s.tasks.get_mut(&tid) {
+            t.is_user = is_user;
+        }
+    });
+}
+
+pub fn current_task_is_user() -> bool {
+    with_sched(|s| s.tasks.get(&s.current).is_some_and(|t| t.is_user)).unwrap_or(false)
+}
+
+/// The running task's stack: its lowest address and its end.
+pub fn current_stack_range() -> (usize, usize) {
+    with_sched(|s| {
+        let t = &s.tasks[&s.current];
+        (t.stack_base as usize, t.stack_base as usize + t.stack_size)
+    })
+    .expect("no scheduler")
 }
 
 /// Does nothing to a task that is not Blocked, so a double wake is harmless.
@@ -297,9 +381,17 @@ pub fn stacks_report() -> String {
             .collect()
     })
     .unwrap_or_default();
-    let mut out = String::from("tid  state    used   size    sw  name\n");
+    let mut out = String::from("  pid   tid state      used    size       sw name\n");
     for (tid, name, state, used, size, switches) in rows {
-        out += &alloc::format!("{tid:3}  {state:<7?}{used:6} {size:6} {switches:5}  {name}\n");
+        let pid = process::PROCESS_TABLE.lock().pid_of_tid(tid);
+        let pid = pid.map_or(String::from("-"), |p| alloc::format!("{p}"));
+        let state = match state {
+            TaskState::Ready => "ready",
+            TaskState::Running => "run",
+            TaskState::Blocked => "blocked",
+            TaskState::Zombie => "zombie",
+        };
+        out += &alloc::format!("{pid:>5} {tid:5} {state:<7} {used:7} {size:7} {switches:8} {name}\n");
     }
     out
 }

@@ -29,6 +29,10 @@ pub fn read_byte() -> Option<u8> {
     (word & RX_VALID != 0).then_some(word as u8)
 }
 
+pub fn write_bytes(bytes: &[u8]) {
+    interrupts::critical_section(|| bytes.iter().for_each(|&b| put(b)));
+}
+
 struct Uart;
 
 impl Write for Uart {

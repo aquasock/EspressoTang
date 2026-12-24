@@ -22,6 +22,14 @@ pub fn init_task_stack(stack_top: *mut u8, entry: extern "C" fn(usize), arg: usi
     frame
 }
 
+/// A frame that calls `f(arg)` on the stack below `stack_top` with interrupts
+/// masked. `f` must not return.
+pub fn kernel_call(stack_top: *mut u8, f: extern "C" fn(usize), arg: usize) -> Context {
+    let mut frame = init_task_stack(stack_top, f, arg);
+    frame.mstatus = 3 << 11;
+    frame
+}
+
 /// The A25's stack guard, Andes' StackSafe: an instruction that would take sp
 /// below the bound traps instead (cause 32), before anything is written there.
 /// Every handler stack is above the task stacks, so one bound serves both.

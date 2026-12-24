@@ -24,6 +24,8 @@ pub struct Task {
     pub stack_base: *mut u8,
     pub stack_size: usize,
     pub exit_code: i32,
+    /// Runs a program, whose code is outside the kernel.
+    pub is_user: bool,
     pub switches: u32,
     pub(super) start_entry: fn(usize),
     pub(super) start_arg: usize,
@@ -62,6 +64,7 @@ impl Task {
             stack_base: base,
             stack_size: size,
             exit_code: 0,
+            is_user: false,
             switches: 0,
             start_entry: entry,
             start_arg: arg,

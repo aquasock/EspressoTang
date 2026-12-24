@@ -67,6 +67,10 @@ trap_entry:
 	sw	t1, 132(sp)
 	sw	t2, 136(sp)
 	sw	t3, 140(sp)
+	.option push
+	.option norelax
+	la	gp, __global_pointer$	/* a program has its own */
+	.option pop
 	mv	a0, sp
 	call	trap_handler
 restore:
