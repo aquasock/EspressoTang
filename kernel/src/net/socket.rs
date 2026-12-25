@@ -193,7 +193,6 @@ impl Inode for Socket {
             return Err(KError::InvalidArgument);
         }
         let port = self.port.load(Relaxed) as u16;
-        let mut next = Some(listener(port)?);
         let (handle, from) = self.wait(self.timeout_ms.load(Relaxed) as u64, |net| {
             let Net { sockets, listening, .. } = net;
             let (_, waiting) = listening.iter_mut().find(|(p, _)| *p == port)?;
@@ -201,11 +200,15 @@ impl Inode for Socket {
                 let socket = sockets.get_mut::<tcp::Socket>(waiting[i]);
                 let made = matches!(socket.state(), tcp::State::Established | tcp::State::CloseWait);
                 if let (true, Some(from)) = (made, socket.remote_endpoint()) {
+                    let next = match listener(port) {
+                        Ok(next) => next,
+                        Err(e) => return Some(Err(e)),
+                    };
                     socket.set_timeout(Some(SILENT));
                     socket.set_keep_alive(Some(ASK));
                     // In the order they came, as nearly as can be told.
                     let handle = waiting.remove(i);
-                    waiting.push(sockets.add(next.take()?));
+                    waiting.push(sockets.add(next));
                     return Some(Ok((handle, from)));
                 }
             }

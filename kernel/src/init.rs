@@ -6,7 +6,8 @@ use crate::fs::{exec, fat32::Fat32, procfs::ProcFs, ramfs::RamFs};
 use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::{self, FileSystem, OpenFlags};
-use crate::{sd, share, starts, tty};
+use crate::{net, sd, share, starts, tty};
+use crate::arch::timer::uptime_ms;
 
 include!(concat!(env!("OUT_DIR"), "/programs.rs"));
 
@@ -18,6 +19,9 @@ const SETTINGS: &[(&str, &str)] = &[
     ("/etc/profile", "# Read by the shell when the system starts: only lines like these.\n\
         export PATH=/bin:/sd/bin\nexport TERM=xterm\n"),
 ];
+
+/// How often init looks whether there is a network.
+const LOOK_MS: u64 = 500;
 
 pub fn write_file(path: &str, data: &[u8]) -> KResult<()> {
     let fd = vfs::open(path, OpenFlags(OpenFlags::WRONLY.0 | OpenFlags::CREATE.0 | OpenFlags::TRUNC.0))?;
@@ -115,13 +119,14 @@ pub fn run(_: usize) {
     if card {
         starts::record();
     }
+    let mut server = Server::default();
     loop {
         // With no environment, it reads /etc/profile.
         let shell = exec::prepare("/bin/sh", &["sh"], &[])
             .and_then(|p| process::start("/bin/sh", p.loaded, PRIO_DEFAULT));
         match shell {
             Ok(pid) => {
-                let code = wait_for(pid);
+                let code = wait_for(pid, &mut server);
                 share::exited();
                 println!("init: the shell ended with {code}; starting another");
                 tty::set_foreground(0);
@@ -134,14 +139,51 @@ pub fn run(_: usize) {
     }
 }
 
+/// The SSH server, which init starts once there is a network. Bluetooth mode has
+/// none.
+#[derive(Default)]
+struct Server {
+    pid: Option<process::Pid>,
+    not_before: u64,
+    /// It said why, or was told to stop.
+    stopped: bool,
+}
+
+impl Server {
+    const PATH: &'static str = "/bin/sshd";
+    const AGAIN_MS: u64 = 10_000;
+
+    fn look(&mut self) {
+        if self.stopped || self.pid.is_some() || uptime_ms() < self.not_before || !net::ready() {
+            return;
+        }
+        self.not_before = uptime_ms() + Self::AGAIN_MS;
+        match exec::prepare(Self::PATH, &["sshd"], &[])
+            .and_then(|p| process::start(Self::PATH, p.loaded, PRIO_DEFAULT)) {
+            Ok(pid) => self.pid = Some(pid),
+            Err(e) => println!("init: no sshd: {e:?}"),
+        }
+    }
+
+    fn ended(&mut self, code: i32) {
+        self.pid = None;
+        // By itself, having said why; or by `kill`, SIGINT, SIGKILL or SIGTERM.
+        self.stopped = matches!(code, 0..=2 | -2 | -9 | -15);
+        if !self.stopped {
+            println!("init: sshd ended with {code}; starting it again");
+        }
+    }
+}
+
 /// Reap children, orphans among them, until `shell` is one.
-fn wait_for(shell: process::Pid) -> i32 {
+fn wait_for(shell: process::Pid, server: &mut Server) -> i32 {
     loop {
+        server.look();
         // The look and the block together, or an exit between them is missed.
         let child = interrupts::critical_section(|| {
             let child = process::take_zombie_child(1);
             if child.is_none() {
-                scheduler::block_current_noswitch();
+                scheduler::sleep_ms_noswitch(LOOK_MS);
             }
             child
         });
@@ -150,6 +192,9 @@ fn wait_for(shell: process::Pid) -> i32 {
                 process::release_resources(pid, image);
                 if pid == shell {
                     return code;
+                }
+                if Some(pid) == server.pid {
+                    server.ended(code);
                 }
             }
             None => scheduler::yield_now(),

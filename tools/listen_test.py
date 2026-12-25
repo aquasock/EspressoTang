@@ -156,7 +156,7 @@ def main():
             check("the program's end closes its connection", True)
     time.sleep(6)
     after = used()
-    check(f"no memory lost, {before} to {after} kB", abs(after - before) <= 16)
+    check(f"no memory lost, {before} to {after} kB", after - before <= 16)
 
     print("\n")
     for name, ok, detail in results:

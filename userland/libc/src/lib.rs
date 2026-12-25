@@ -1196,6 +1196,20 @@ pub fn address(ip: [u8; 4], port: u16) -> sockaddr_in {
     }
 }
 
+/// The board's own IPv4 address, once it has one.
+pub fn own_address() -> Option<[u8; 4]> {
+    let fd = open("/dev/net", O_RDONLY);
+    if fd < 0 {
+        return None;
+    }
+    let mut text = [0; 256];
+    let n = read(fd as i32, &mut text);
+    close(fd as i32);
+    let text = &text[..n.max(0) as usize];
+    let line = text.split(|&b| b == b'\n').find_map(|line| line.strip_prefix(b"address: "))?;
+    parse_ip(core::str::from_utf8(line.split(|&b| b == b'/').next()?).ok()?)
+}
+
 /// What a network call's negative result means.
 pub fn network_error(error: isize) -> &'static str {
     match error {

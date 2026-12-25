@@ -6,3 +6,4 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 libc = { path = "../libc" }
+ssh = { path = "../ssh" }

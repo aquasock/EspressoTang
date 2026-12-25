@@ -370,6 +370,11 @@ fn wait<T>(until: Option<u64>, mut attempt: impl FnMut(&mut Net) -> Option<KResu
     }
 }
 
+/// Whether there is an address.
+pub fn ready() -> bool {
+    NET.lock().as_ref().is_some_and(|net| net.address.is_some())
+}
+
 /// The IPv4 address of a name.
 pub fn resolve(name: &str) -> KResult<[u8; 4]> {
     let mut query = None;

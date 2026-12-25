@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["libc", "apps"]
+members = ["libc", "ssh", "apps"]
 
 [profile.release]
 opt-level = "s"

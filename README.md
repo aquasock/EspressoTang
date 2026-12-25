@@ -120,9 +120,33 @@ joined with a password is not used if it no longer asks for one.
 `ping HOST` tests the way to another machine, by name or address, and `nc HOST PORT`
 opens a TCP connection. Programs have EspressoWatch's sockets, for TCP, UDP and ICMP
 over IPv4, and can connect and listen; `echod PORT` sends back what it gets, for
-testing. `/dev/net` has the address. The board answers pings itself, and has no other
-service. TCP was measured at 94 to 314 KB/s to the board, 284 the median, and 243 to
+testing. `/dev/net` has the address. The board answers pings itself, and its one other
+service is SSH. TCP was measured at 94 to 314 KB/s to the board, 284 the median, and 243 to
 372 KB/s from it.
+
+In Wi-Fi mode the board can be used with `ssh`. Logging in is by key only, as `root`; there
+is no password. Make a key on the PC, and put its public half on the card from the
+console on USB, or with the card in the PC, in `root/.ssh/authorized_keys`:
+
+    ssh-keygen -t ed25519 -f ~/.ssh/espressotang
+
+`sshd` starts by itself once there is a network, about ten seconds after power-up, and
+shows the command to use and its host key's fingerprint on the console. Compare that
+with what `ssh` shows the first time. Without a key in the file it does not start.
+
+    ssh -i ~/.ssh/espressotang root@ADDRESS
+
+What it gives is the board's one console, the same as the screen's and USB's, so a
+program that was running is still there, and goes on if the connection breaks. There is
+one user at a time: a new login ends the one before. `exit` ends the connection. The
+console stays 91 columns by 36 lines whatever the window's size, and what is shown over
+SSH is what others see on the screen. There is no `scp`, no `sftp`, no forwarding and no
+`ssh board COMMAND`. Only plain `ssh-ed25519` keys count, without options before them. The
+client must know strict key exchange, which OpenSSH has since 9.6; `ssh-keyscan` does not
+do it. OpenSSH 10.1 and later warn that the key exchange is not post-quantum, which is so:
+it is curve25519-sha256. The host key is in `/etc/ssh` on the card, not encrypted, so
+whoever has the card has it. Logins are in `/tmp/sshd.log`. `kill` stops the server until
+the next power-up, or until `sshd &`.
 
 The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
 twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
@@ -160,6 +184,8 @@ cuts, and which radio starts. The first also tests Ethernet frames cut into mess
 and that the BL616 never sends more than the FPGA's buffer holds. `tools/share_test.py`
 tests `/dev/share` and `/dev/random` on the board, `tests/share/run.py` the code under
 them on the PC, and `tools/listen_test.py`, in Wi-Fi mode, takes connections from the PC.
+`tests/ssh/run.py` tests the SSH code on the PC with OpenSSH's client and a hostile one,
+and `tools/ssh_test.py` the board's server.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the
