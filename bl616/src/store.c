@@ -126,19 +126,6 @@ bool start_allowed(start_t what)
     return s_slot[what] >= 0 || !failed;
 }
 
-const char *radio_kept_off(void)
-{
-    uint8_t off = 0;
-    if (store_read(STORE_RADIO_OFF, &off, 1) && off)
-        return "turned off";
-    return start_allowed(START_BLUETOOTH) ? NULL : "left off, its last two starts failed; `bt radio on` tries again";
-}
-
-bool radio_allowed(void)
-{
-    return !radio_kept_off();
-}
-
 void start_trying(start_t what)
 {
     const uint32_t at = log_of(what);
@@ -169,4 +156,62 @@ void start_worked(start_t what)
         bflb_flash_write(log_of(what) + s_slot[what] * 8 + 4, (uint8_t *)&done, 4);
     }
     unlock();
+}
+
+void start_forgive(start_t what)
+{
+    lock();
+    bflb_flash_erase(log_of(what), SECTOR);
+    s_slot[what] = -1;
+    unlock();
+}
+
+static volatile radio_t s_radio = RADIO_OFF;
+
+radio_t radio_choice(void)
+{
+    uint8_t who = RADIO_BLUETOOTH;
+    return store_read(STORE_RADIO, &who, 1) == 1 && who <= RADIO_WIFI ? (radio_t)who : RADIO_BLUETOOTH;
+}
+
+bool radio_choose(radio_t who)
+{
+    const uint8_t byte = who;
+    return radio_choice() == who || store_write(STORE_RADIO, &byte, 1);
+}
+
+const char *radio_name(radio_t who)
+{
+    return who == RADIO_WIFI ? "Wi-Fi" : who == RADIO_BLUETOOTH ? "Bluetooth" : "neither radio";
+}
+
+radio_t radio_next(bool network)
+{
+    radio_t who = radio_choice();
+    // Without a network it would leave the board with no keyboard for nothing.
+    if (who == RADIO_WIFI && !(network && start_allowed(START_WIFI)))
+        who = RADIO_BLUETOOTH;
+    if (who == RADIO_BLUETOOTH && !start_allowed(START_BLUETOOTH))
+        who = RADIO_OFF;
+    return who;
+}
+
+void radio_begin(bool network)
+{
+    s_radio = radio_next(network);
+}
+
+radio_t radio_now(void)
+{
+    return s_radio;
+}
+
+bool radio_take(radio_t who)
+{
+    taskENTER_CRITICAL();
+    if (s_radio == RADIO_OFF)
+        s_radio = who;
+    const bool has = s_radio == who;
+    taskEXIT_CRITICAL();
+    return has;
 }

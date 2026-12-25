@@ -27,6 +27,13 @@ MUTANTS = [
     (STORE, "        if (failed) {", "        if (0) {"),
     (STORE, "s_slots[n][0] != UNTOUCHED || s_slots[n][1] != UNTOUCHED", "0"),
     (STORE, "    if (n == SLOTS || ", "    if ("),
+    (STORE, "!(network && start_allowed(START_WIFI))", "!network"),
+    (STORE, "!(network && start_allowed(START_WIFI))", "!start_allowed(START_WIFI)"),
+    (STORE, "who == RADIO_BLUETOOTH && !start_allowed", "0 && !start_allowed"),
+    (STORE, "who <= RADIO_WIFI ?", "1 ?"),
+    (STORE, "    if (s_radio == RADIO_OFF)\n", ""),
+    (STORE, "const bool has = s_radio == who;", "const bool has = true;"),
+    (STORE, "    bflb_flash_erase(log_of(what), SECTOR);\n    s_slot", "    s_slot"),
     (KEYS, "self.held.contains(&key)", "false"),
     (KEYS, "if keys[0] == 1 {", "if false {"),
     (KEYS, "self.repeat.filter(|(key, _)| keys.contains(key))", "self.repeat"),
@@ -35,6 +42,7 @@ MUTANTS = [
     (KEYS, "plain & 0x1f", "plain"),
 ]
 KINDS = range(5)
+BLUETOOTH, OFF, WIFI = range(3)
 count = 0
 
 
@@ -50,6 +58,8 @@ def expect(what, got, want):
 
 
 class Store:
+    copies = 0
+
     def __init__(self, path):
         self.path, self.n = path, 0
         self.restart()
@@ -58,14 +68,15 @@ class Store:
     def restart(self):
         """The BL616 starts again, and only its flash is as it was."""
         old = self.n and C.string_at(self.c.flash(), 0x10000)
-        copy = f"{self.path}.{self.n}"
-        shutil.copy(self.path, copy)        # for fresh variables
+        Store.copies += 1
+        copy = f"{self.path}.{Store.copies}"
+        shutil.copy(self.path, copy)        # for fresh variables, which a known name would not get
         self.c = C.CDLL(copy)
         os.unlink(copy)
         self.n += 1
         self.c.flash.restype = C.c_void_p
         self.c.store_read.restype = C.c_size_t
-        self.c.store_write.restype = self.c.radio_allowed.restype = self.c.start_allowed.restype = C.c_bool
+        self.c.store_write.restype = self.c.radio_choose.restype = self.c.radio_take.restype = self.c.start_allowed.restype = C.c_bool
         self.c.flash_power.argtypes = [C.c_long]
         if old:
             self.c.flash_new()
@@ -75,6 +86,10 @@ class Store:
         out = C.create_string_buffer(2048)
         n = self.c.store_read(kind, out, C.c_size_t(most))
         return out.raw[:n]
+
+    def bluetooth(self):
+        """Would it have the radio?"""
+        return self.c.radio_next(True) == BLUETOOTH
 
     def write(self, kind, data):
         return self.c.store_write(kind, data, C.c_size_t(len(data)))
@@ -114,7 +129,7 @@ def store(path, r):
     s = Store(path)
     bad = 0
     for i in range(1300):
-        expect("the radio is allowed", s.c.radio_allowed(), bad < 2)
+        expect("the radio is allowed", s.bluetooth(), bad < 2)
         s.c.start_trying(0)
         good = r.random() < 0.5
         if good:
@@ -129,11 +144,11 @@ def store(path, r):
     s.c.start_trying(0)
     s.c.start_worked(0)
     s.restart()
-    expect("one good start allows it", s.c.radio_allowed(), True)
+    expect("one good start allows it", s.bluetooth(), True)
     s.write(2, b"\1")
-    expect("turned off", s.c.radio_allowed(), False)
+    expect("turned off", s.bluetooth(), False)
     s.write(2, b"\0")
-    expect("turned on", s.c.radio_allowed(), True)
+    expect("turned on", s.bluetooth(), True)
     # Wi-Fi's starts are its own: neither's failures keep the other off.
     for i in range(1200):
         which = i // 3 % 2
@@ -153,10 +168,52 @@ def store(path, r):
     # Something else's data there is no reason to stay off, and is got rid of.
     C.memset(s.c.flash() + 0xE000, 0x5a, 4096)
     for allowed in (True, True, False):
-        expect("after another's data", s.c.radio_allowed(), allowed)
+        expect("after another's data", s.bluetooth(), allowed)
         s.c.start_trying(0)
         s.restart()
     expect("only its own sectors", s.c.flash_wrong(), 0)
+    who(path)
+
+
+def who(path):
+    """Who has the radio, for each choice, and that it is never both."""
+    for choice in (None, BLUETOOTH, OFF, WIFI, 3, 255):
+        for failed in ((), (0,), (1,), (0, 1)):
+            for network in (False, True):
+                s = Store(path)
+                if choice is not None:
+                    s.write(2, bytes([choice]))
+                for what in failed:
+                    for _ in range(2):
+                        s.c.start_trying(what)
+                        s.restart()
+                want = choice if choice in (OFF, WIFI) else BLUETOOTH
+                expect("as chosen", s.c.radio_choice(), want)
+                if want == WIFI and (not network or 1 in failed):
+                    want = BLUETOOTH
+                if want == BLUETOOTH and 0 in failed:
+                    want = OFF
+                expect("the next", s.c.radio_next(network), want)
+                expect("none before power-up is over", s.c.radio_now(), OFF)
+                s.c.radio_begin(network)
+                expect("this one", s.c.radio_now(), want)
+                first = WIFI if network else BLUETOOTH      # by a command, with neither on
+                has = first if want == OFF else want
+                expect("the first to ask", s.c.radio_take(first), first == has)
+                for _ in range(2):
+                    expect("one of them", [s.c.radio_take(w) for w in (BLUETOOTH, WIFI)],
+                           [has == BLUETOOTH, has == WIFI])
+                for new in (WIFI, BLUETOOTH, OFF):
+                    expect("chosen", s.c.radio_choose(new), True)
+                    expect("not before the next power-up", s.c.radio_now(), has)
+                    expect("then", s.c.radio_choice(), new)
+                for what in failed:
+                    s.restart()
+                    s.c.start_forgive(what)
+                    expect("forgiven", s.c.start_allowed(what), True)
+                    s.restart()
+                    expect("and still", s.c.start_allowed(what), True)
+                expect("only its own sectors", s.c.flash_wrong(), 0)
 
 
 class Keys:

@@ -7,7 +7,7 @@ Console 138K.
 the SD card. `sh` and some forty small programs run on the AE350, with the
 console on HDMI and over USB. The card's FAT32 volume is at `/sd`, and `/root` and
 `/etc` are kept on it. Bluetooth keyboards, mice and gamepads work, and so does
-Wi-Fi.**
+Wi-Fi, one or the other from each power-up.**
 
 ## The design
 
@@ -45,8 +45,8 @@ The kernel source is
 
 It is done, and so are an SD card controller in the FPGA and the card's FAT32
 volume, with files and settings on it, starting without a PC, and the console on
-HDMI, and the BL616's firmware with Bluetooth and Wi-Fi. Next: Bluetooth and Wi-Fi
-measured together; then the I2C controller and clock.
+HDMI, and the BL616's firmware with Bluetooth and Wi-Fi. Next: SSH, so that the board
+can be used over Wi-Fi without a PC on its OTG port; then the I2C controller and clock.
 
 ## Building and running
 
@@ -104,53 +104,52 @@ mode. The keyboard types into the console, with a US layout. `/dev/mouse` and
 `/dev/gamepad` give the mouse and the pads to programs, and `inputs` shows them
 live. The pairings are in the BL616's own flash, which updates leave alone.
 
-`wifi scan` lists the Wi-Fi networks in range, and `wifi join NAME` asks for the
-password, joins and gets an address. From then on the board joins that network by
-itself, some ten seconds after power-up. `wifi` shows how it is, `wifi off` and
-`wifi on` leave and join it, and `wifi forget` removes it. Until one is joined Wi-Fi
-is never started. `wifi country CC` says whose radio rules to keep to; it is US
-unless set. The BL616 has 2.4 GHz only. The network's password is in the BL616's
+Bluetooth and Wi-Fi share one antenna and were not reliable together (records BRD-008
+and BRD-010), so only one of them runs, from one power-up to the next. It is Bluetooth
+until told otherwise. To change to Wi-Fi, `wifi join NAME` asks for a password and keeps
+both, `wifi on` chooses Wi-Fi, and a power cycle does it; `wifi off` and a power cycle
+bring Bluetooth back. Wi-Fi mode has no keyboard: use the console on USB. If the network
+cannot be joined in the first minute, the next power-up is Bluetooth's again, and `wifi`
+then says why. In Wi-Fi mode the board joins its network by itself, `wifi scan` lists
+those in range, and `wifi join` joins another at once. `wifi` shows how it is, and `wifi
+forget` removes the network. `wifi country CC` says whose radio rules to keep to; it is
+US unless set. The BL616 has 2.4 GHz only. The network's password is in the BL616's
 flash as it is, not encrypted: whoever has the board can read it. A network that was
 joined with a password is not used if it no longer asks for one.
 
 `ping HOST` tests the way to another machine, by name or address, and `nc HOST PORT`
 opens a TCP connection. Programs have EspressoWatch's sockets, for TCP, UDP and ICMP
 over IPv4; they can connect but not yet listen. `/dev/net` has the address. The board
-answers pings itself, and has no other service. With no Bluetooth device connected TCP
-was measured at 170 to 330 KB/s to the board and 115 to 330 KB/s from it. The two share
-an antenna, so a connected keyboard or gamepad makes it slower. Beside Wi-Fi the firmware
-gives links that are running a low priority and has gamepads report every 15 ms; that is
-in log 20 and still to be tested as a whole. `bt air` shows the priorities.
+answers pings itself, and has no other service. TCP was measured at 94 to 314 KB/s to
+the board, 284 the median, and 243 to 372 KB/s from it.
 
-The BL616 starts its console and updater before either radio. If Bluetooth has failed
-to start twice in a row, it stays off at power-up until `bt radio on`, and Wi-Fi the
-same until `wifi on`, so a bad firmware can still be replaced over USB.
+The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
+twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
+until `bt radio on`, so a bad firmware can still be replaced over USB.
 
 The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
 the Lumen font at twice its size, with colours and no history. A crash's last words
 stay on it. Programs are told its size, so a USB terminal of another width shows
 long lines being edited wrongly.
 
-`tools/shell_test.py` tests the shell, its programs and the kernel under them on
-the board in about a minute. `tools/sd_test.py` tests the SD card driver, with the
-test files on the card; it writes only to free sectors and puts them back.
-`tools/card_test.py` tests `/sd` from the shell, and leaves files on the card
-for a PC to check. `tests/fat32/run.py` tests the FAT32 code on the PC against
-Linux and `fsck.fat`, with power cuts in the middle of writes.
-`tools/home_test.py` tests what is kept on the card, over several restarts, and
-`tools/starts_test.py` the record of starts, and
-`tests/elf` (`cargo run --release` there) tests the program loader on the PC.
-`tools/start_test.py <core.fs>` tests how the board starts by itself, and on the
-PC `tests/boot/run.py` tests the boot ROM's side of the card and
+`tools/shell_test.py` tests the shell, its programs and the kernel under them on the
+board in about a minute. `tools/sd_test.py` tests the SD card driver, with the test
+files on the card; it writes only to free sectors and puts them back.
+`tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
+to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and
+`fsck.fat`, with power cuts in the middle of writes. `tools/home_test.py` tests what is
+kept on the card, over several restarts, and `tools/starts_test.py` the record of
+starts, and `tests/elf` (`cargo run --release` there) tests the program loader on the
+PC. `tools/start_test.py <core.fs>` tests how the board starts by itself, and on the PC
+`tests/boot/run.py` tests the boot ROM's side of the card and
 `fpga/core/sim/hand_over.sh` the start of the processor. `fpga/core/sim/hdmi.sh`
-compares the HDMI transmitter with the one it came from.
-`tests/screen/run.py` compares the screen's terminal with pyte on the PC, and
-`tools/line_test.py` types at the board's prompt over lines that wrap; both need
-pyte (`pip install pyte`). `tests/link/run.py` compares the kernel's, the BL616's
-and `tools/bl616.py`'s sides of the link on the PC, and `tests/bluetooth/run.py`
-tests the keyboard's keys and the BL616's storage, with power cuts. The first also
-tests Ethernet frames cut into messages, and that the BL616 never sends more than the
-FPGA's buffer holds.
+compares the HDMI transmitter with the one it came from. `tests/screen/run.py` compares
+the screen's terminal with pyte on the PC, and `tools/line_test.py` types at the board's
+prompt over lines that wrap; both need pyte (`pip install pyte`). `tests/link/run.py`
+compares the kernel's, the BL616's and `tools/bl616.py`'s sides of the link on the PC,
+and `tests/bluetooth/run.py` tests the keyboard's keys, the BL616's storage, with power
+cuts, and which radio starts. The first also tests Ethernet frames cut into messages,
+and that the BL616 never sends more than the FPGA's buffer holds.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

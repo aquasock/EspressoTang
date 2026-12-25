@@ -190,9 +190,7 @@ EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.
 - `FreeRTOSConfig.h` is from an example in Bouffalo's SDK. It is Copyright (C) 2019
   Amazon.com, Inc. or its affiliates, under the MIT License, in the file.
 - `wifi/port.c` is made from `wl80211_platform.c` and `lwip.c` of Bouffalo's SDK,
-  Copyright (c) Bouffalo Lab, Apache-2.0. The search beside Wi-Fi in
-  `bluetooth/tang_ble.c`, `__wrap_bt_le_auto_conn()`, is from the SDK's Bluetooth
-  host, below.
+  Copyright (c) Bouffalo Lab, Apache-2.0.
 - `mbedtls_sample_config.h` is from an example in the SDK, Copyright The Mbed TLS
   Contributors, Apache-2.0.
 

@@ -16,13 +16,11 @@
 #include "supplicant.h"
 #include "wl80211.h"
 
-#include "air.h"
 #include "bridge.h"
 #include "command.h"
 #include "frame.h"
 #include "parts.h"
 #include "store.h"
-#include "tang_ble.h"
 #include "usb.h"
 
 #define NAME_MAX 32
@@ -32,11 +30,12 @@
 #define RETRY_MOST_MS 30000
 #define TELL_MS 2000
 #define GOOD_MS 10000       // a start that has not crashed by now was good
-#define BLUETOOTH_MS 8000   // from its start to its being marked as good, and more
+#define GIVE_UP_MS 60000    // not joined by now: Bluetooth gets the radio at the next power-up
+#define KEPT 3              // a command's result: done, and it counts from the next power-up on
 #define HELD_MOST 24576     // of frames on their way to EspressoOS
 
 typedef struct {
-    uint8_t off;            // kept, but not joined
+    uint8_t failed;         // why it was given up last time, or 0
     uint8_t name_len, password_len;
     uint8_t name[NAME_MAX], password[PASSWORD_MAX];
 } network_t;
@@ -55,6 +54,7 @@ static volatile int s_reason;   // of the last that failed or ended
 static uint64_t s_since;        // when s_state was set, for JOINING
 static bool s_up;
 static uint64_t s_up_since;
+static volatile bool s_gave_up; // and Bluetooth has the next power-up for that reason only
 static volatile bool s_scanned;
 static TaskHandle_t s_manager;
 static QueueHandle_t s_queue;
@@ -201,7 +201,13 @@ static int choose(const char *code)
     return 0;
 }
 
-static bool start(void);
+static bool keep(const network_t *network)
+{
+    s_kept = *network;
+    // Twice, so that neither of the store's two copies has an old password.
+    return store_write(STORE_NETWORK, network, sizeof(*network)) &&
+           store_write(STORE_NETWORK, network, sizeof(*network));
+}
 
 static void begin(const network_t *network)
 {
@@ -246,16 +252,36 @@ static void tell(void)
     link_send(MSG_NETWORK, out, sizeof(out));
 }
 
+// Without a network there is no way in but USB, so a keyboard must be able to
+// connect after the next power-up. If the network turns up after all, it stays.
+static void give_up(bool is, bool ever)
+{
+    if (is && (s_gave_up || s_kept.failed)) {
+        network_t network = s_kept;
+        network.failed = 0;
+        keep(&network);
+        if (s_gave_up)
+            radio_choose(RADIO_WIFI);
+        s_gave_up = false;
+    } else if (!ever && !s_gave_up && now() - s_up_since > GIVE_UP_MS && radio_choice() == RADIO_WIFI) {
+        s_gave_up = true;
+        network_t network = s_kept;
+        network.failed = s_reason > 0 && s_reason < 256 ? s_reason : WLAN_FW_AUTH_OR_ASSOC_RESPONSE_TIMEOUT_FAILURE;
+        keep(&network);
+        radio_choose(RADIO_BLUETOOTH);
+    }
+}
+
 static void manager(void *arg)
 {
     uint64_t told = 0, next = 0;
     uint32_t wait = RETRY_MS, starts = 0;
-    bool was = false, marked = false;
+    bool was = false, ever = false, marked = false;
     (void)arg;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200));
         const bool is = joined();
-        air_step(is);
+        ever |= is;
         if (is && !was) {
             wl80211_sta_set_ps(0);
             wait = RETRY_MS;
@@ -265,7 +291,6 @@ static void manager(void *arg)
         }
         if (is != was || starts != bridge.starts || now() - told > TELL_MS) {
             was = is;
-            tang_ble_quiet(is);
             starts = bridge.starts;
             told = now();
             tell();
@@ -274,14 +299,17 @@ static void manager(void *arg)
             start_worked(START_WIFI);
             marked = true;
         }
-        if (s_by_hand || is)
+        if (s_by_hand)
+            continue;
+        give_up(is, ever);
+        if (is)
             continue;
         if (s_state != IDLE) {
             if (now() - s_since < JOIN_MS)
                 continue;
             leave();
         }
-        if (!s_kept.name_len || s_kept.off || now() < next)
+        if (!s_kept.name_len || now() < next)
             continue;
         if (next) {
             wait = wait * 2 < RETRY_MOST_MS ? wait * 2 : RETRY_MOST_MS;
@@ -296,6 +324,8 @@ static bool start(void)
     extern const char *wl80211_default_country;
     if (s_up)
         return true;
+    if (!radio_take(RADIO_WIFI))
+        return false;
     start_trying(START_WIFI);
     wl80211_default_country = country();
     if (rfparam_init(0, NULL, 0) != 0)
@@ -312,22 +342,27 @@ static bool start(void)
     return s_up = true;
 }
 
-uint32_t wifi_boot(void)
+bool wifi_load(void)
 {
     if (store_read(STORE_NETWORK, &s_kept, sizeof(s_kept)) != sizeof(s_kept) ||
         s_kept.name_len > NAME_MAX || s_kept.password_len > PASSWORD_MAX)
         memset(&s_kept, 0, sizeof(s_kept));
-    if (!s_kept.name_len || s_kept.off || !start_allowed(START_WIFI))
-        return 0;
-    // Bluetooth first is known to be good: a crash of Wi-Fi's start must not
-    // count against it.
-    return radio_allowed() ? BLUETOOTH_MS : 1;
+    return wifi_has_network();
 }
 
-void wifi_boot_now(void)
+bool wifi_has_network(void)
 {
-    if (!s_kept.off && s_kept.name_len)
-        start();
+    return s_kept.name_len != 0;
+}
+
+void wifi_boot(void)
+{
+    start();
+}
+
+const char *wifi_text(void)
+{
+    return !s_up ? "failed" : joined() ? "joined" : "not joined";
 }
 
 // ---- commands ----
@@ -416,14 +451,6 @@ static void say_reason(int code)
         command_printf("no answer from the network (reason %d)\n", code);
 }
 
-static bool keep(const network_t *network)
-{
-    s_kept = *network;
-    // Twice, so that neither of the store's two copies has an old password.
-    return store_write(STORE_NETWORK, network, sizeof(*network)) &&
-           store_write(STORE_NETWORK, network, sizeof(*network));
-}
-
 // EspressoOS's `wifi` sends names and passwords in hex: they may hold anything.
 static bool from_hex(const char *text, uint8_t *out, uint8_t *len, size_t max)
 {
@@ -471,12 +498,24 @@ static int join(int argc, char **argv)
         command_printf("wifi: a name has 1 to 32 bytes, a password 8 to 64\n");
         return 1;
     }
+    if (radio_now() == RADIO_BLUETOOTH) {
+        const bool kept = keep(&network);
+        memset(&network, 0, sizeof(network));
+        command_printf(kept ? "wifi: kept, and not tried: Bluetooth has the radio. `wifi on`, and then a power\n"
+                              "cycle, gives it to Wi-Fi\n" : "wifi: NOT SAVED\n");
+        return kept ? KEPT : 1;
+    }
+    if (!start()) {
+        memset(&network, 0, sizeof(network));
+        command_printf("wifi: did not start\n");
+        return 1;
+    }
     leave();
     const bool good = try(&network);
     if (!good) {
         command_printf("wifi: not joined: ");
         say_reason(s_reason);
-    } else if (!keep(&network)) {
+    } else if (s_gave_up = false, !keep(&network) || !radio_choose(RADIO_WIFI)) {
         command_printf("wifi: joined, but NOT SAVED for the next power-up\n");
     } else {
         command_printf("wifi: joined\n");
@@ -493,12 +532,16 @@ static int status(void)
                        wl80211_sta_get_channel());
     else if (!s_kept.name_len)
         command_printf("no network is kept; `wifi join NAME`\n");
-    else if (s_kept.off)
-        command_printf("off; `wifi on` joins %.*s\n", s_kept.name_len, s_kept.name);
-    else if (!s_up && !start_allowed(START_WIFI))
-        command_printf("left off, its last two starts failed; `wifi on` tries again\n");
-    else if (!s_up)
-        command_printf("starting\n");
+    else if (!s_up) {
+        command_printf("off%s; %.*s is kept\n", radio_now() == RADIO_BLUETOOTH ? ", Bluetooth has the radio" : "",
+                       s_kept.name_len, s_kept.name);
+        if (!start_allowed(START_WIFI))
+            command_printf("its last two starts failed; `wifi on` allows it again\n");
+        else if (s_kept.failed) {
+            command_printf("not joined last time: ");
+            say_reason(s_kept.failed);
+        }
+    }
     else {
         command_printf("looking for %.*s", s_kept.name_len, s_kept.name);
         if (s_reason) {
@@ -508,6 +551,7 @@ static int status(void)
             command_printf("\n");
         }
     }
+    command_printf("from the next power-up on: %s\n", radio_name(radio_next(wifi_has_network())));
     command_printf("country: %s\n", country());
     if (s_up)
         command_printf("frames: %u in, %u out, lost %u in, %u out\nbl616 free: %u and %u bytes\n",
@@ -521,16 +565,22 @@ static int turn(bool on)
 {
     if (on && !s_kept.name_len)
         return status();
-    network_t network = s_kept;
-    network.off = !on;
-    if (!keep(&network)) {
+    s_gave_up = false;
+    if (on && !start_allowed(START_WIFI))
+        start_forgive(START_WIFI);
+    if ((on || radio_choice() == RADIO_WIFI) && !radio_choose(on ? RADIO_WIFI : RADIO_BLUETOOTH)) {
         command_printf("wifi: NOT SAVED\n");
         return 1;
     }
     if (!on) {
-        leave();
-        command_printf("wifi: off, and stays off\n");
+        command_printf(radio_now() == RADIO_WIFI ? "wifi: off after a power cycle, and Bluetooth on\n" :
+                                                   "wifi: off, and stays off\n");
         return 0;
+    }
+    if (radio_now() == RADIO_BLUETOOTH) {
+        command_printf("wifi: on after a power cycle, and Bluetooth off. If the network cannot be joined in\n"
+                       "a minute, the power cycle after that brings Bluetooth back\n");
+        return KEPT;
     }
     if (joined())
         return status();
@@ -550,7 +600,8 @@ static int forget(void)
 {
     const network_t none = { 0 };
     leave();
-    const bool good = keep(&none);
+    s_gave_up = false;
+    const bool good = keep(&none) && (radio_choice() != RADIO_WIFI || radio_choose(RADIO_BLUETOOTH));
     command_printf(good ? "wifi: forgotten, and off\n" : "wifi: NOT FORGOTTEN\n");
     return !good;
 }
@@ -574,13 +625,16 @@ int wifi_command(int argc, char **argv)
         code = turn(true);
     else if (!strcmp(what, "forget") && argc == 2)
         code = forget();
-    else if ((!strcmp(what, "scan") && argc == 2) || (!strcmp(what, "join") && (argc == 3 || argc == 4))) {
-        if (!start()) {
+    else if (!strcmp(what, "join") && (argc == 3 || argc == 4))
+        code = join(argc, argv);
+    else if (!strcmp(what, "scan") && argc == 2) {
+        code = 1;
+        if (radio_now() == RADIO_BLUETOOTH)
+            command_printf("wifi: cannot scan, Bluetooth has the radio. `wifi join NAME` keeps a network\n");
+        else if (!start())
             command_printf("wifi: did not start\n");
-            code = 1;
-        } else {
-            code = what[0] == 's' ? scan() : join(argc, argv);
-        }
+        else
+            code = scan();
     } else {
         command_printf("wifi: no such command\n");
     }

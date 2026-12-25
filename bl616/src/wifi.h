@@ -8,10 +8,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// At power-up, after Bluetooth's start: in how many ms to call wifi_boot_now,
-// which joins the kept network, or 0 for never.
-uint32_t wifi_boot(void);
-void wifi_boot_now(void);
+// At power-up: reads the network to join, if there is one, and then, if Wi-Fi
+// has the radio, starts it.
+bool wifi_load(void);
+void wifi_boot(void);
+bool wifi_has_network(void);
+const char *wifi_text(void);
 int wifi_command(int argc, char **argv);
 
 // For wifi/port.c. The first two are called from the Wi-Fi library's task.

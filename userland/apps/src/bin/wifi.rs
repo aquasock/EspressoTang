@@ -10,6 +10,8 @@ const O_RDWR: u32 = 3;
 const CODE: u32 = 0x7101;
 const TC_ISATTY: u32 = 0x7004;
 const ADDRESS_MS: usize = 20_000;
+/// The BL616's answer when Bluetooth has the radio: it counts from the next power-up on.
+const KEPT: i32 = 3;
 
 /// Have the BL616 run one and show what it says.
 fn run(command: &[u8]) -> i32 {
@@ -123,9 +125,9 @@ fn join(name: &str) -> i32 {
     if len > 0 {
         line.add_hex(&secret[..len]);
     }
-    println!("joining {}", name);
     match run(&line.bytes[..line.len]) {
         0 => wait_for_address(),
+        KEPT => 0,
         code => code,
     }
 }
@@ -143,6 +145,7 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         ("join", 3) => join(word(2)),
         ("on", 2) => match run(b"wifi on") {
             0 => wait_for_address(),
+            KEPT => 0,
             code => code,
         },
         ("off", 2) => run(b"wifi off"),
@@ -158,8 +161,8 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         _ => {
             println!("wifi               how it is");
             println!("wifi scan          networks in range");
-            println!("wifi join NAME     join one, now and at every power-up; asks for the password");
-            println!("wifi off | on      leave it, and stay off; join it again");
+            println!("wifi join NAME     keep one, and join it if Wi-Fi has the radio; asks for the password");
+            println!("wifi on | off      after a power cycle: Wi-Fi and no Bluetooth, or Bluetooth again");
             println!("wifi forget        and its password");
             println!("wifi country [CC]  whose radio rules to keep to; US unless set");
             2

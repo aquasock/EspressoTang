@@ -5,7 +5,6 @@
 #ifndef TANG_BLE_H
 #define TANG_BLE_H
 
-#include "air.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -37,14 +36,6 @@ bool tang_ble_mouse(tang_mouse_t *out);
  * host reconnect each device when it next advertises.  Returns at once; the
  * work runs on a background task.  Called once, after the boot script. */
 void tang_ble_boot(void);
-
-/* Whether Wi-Fi is joined: the search for paired devices that are away then
- * takes less of the air.  From a task. */
-void tang_ble_quiet(bool quiet);
-
-/* For air.c: the radio is up, and what the keyboards and mice are doing. */
-bool tang_ble_is_up(void);
-struct air_links tang_ble_links(void);
 
 /* "off", "starting", "up" or "failed". */
 const char *tang_ble_radio_text(void);

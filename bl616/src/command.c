@@ -9,7 +9,6 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-#include "air.h"
 #include "bridge.h"
 #include "crash.h"
 #include "frame.h"
@@ -57,26 +56,30 @@ bool command_stopped(void)
 static int radio(int argc, char **argv)
 {
     if (argc == 2 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "off"))) {
-        const uint8_t off = argv[1][1] == 'f';
-        if (!store_write(STORE_RADIO_OFF, &off, 1)) {
+        const bool off = argv[1][1] == 'f';
+        if (!off && !start_allowed(START_BLUETOOTH))
+            start_forgive(START_BLUETOOTH);
+        if (!radio_choose(off ? RADIO_OFF : RADIO_BLUETOOTH)) {
             command_printf("radio: NOT SAVED\n");
             return 1;
         }
-        if (off) {
-            command_printf("radio: stays off from the next power-up on\n");
+        if (off || radio_now() == RADIO_WIFI) {
+            command_printf("radio: %s from the next power-up on\n", radio_name(off ? RADIO_OFF : RADIO_BLUETOOTH));
             return 0;
         }
         return tang_ble_radio_start(true) != 0;
     }
-    const char *why = radio_kept_off();
-    command_printf("radio: %s%s%s\n", tang_ble_radio_text(), why ? "; at power-up " : "", why ? why : "");
+    const radio_t is = radio_now(), next = radio_next(wifi_has_network());
+    command_printf("radio: %s%s%s\n", radio_name(is), is != next ? "; from the next power-up on " : "",
+                   is != next ? radio_name(next) : "");
+    if (!start_allowed(START_BLUETOOTH))
+        command_printf("radio: Bluetooth's last two starts failed; `bt radio on` tries again\n");
     return argc != 1;
 }
 
 static int status(int argc, char **argv)
 {
-    if (radio_kept_off())
-        radio(1, argv);
+    radio(1, argv);
     cmd_ble(argc, argv);
     tang_btpad_cmd(1, argv);
     char crash[160];
@@ -121,9 +124,8 @@ static const struct {
     { "combo", cmd_blecombo, "the same, for a keyboard and mouse in one" },
     { "gamepad", tang_btpad_cmd, "pair | watch | on N | off N | forget N" },
     { "wifi", wifi_command, NULL }, // EspressoOS's `wifi` sends these,
-    { "radio", radio, "on | off: whether it starts at power-up" },
+    { "radio", radio, "on | off: whether Bluetooth starts at power-up" },
     { "details", cmd_details, "on | off: how keyboards and mice are set up" },
-    { "air", air_command, NULL }, // for measuring
     { "crash", crash, NULL },
 };
 
@@ -150,18 +152,12 @@ static void command(void *arg)
     (void)arg;
     // The console and the update are there first, whatever the radio does.
     vTaskDelay(pdMS_TO_TICKS(1500));
-    tang_ble_boot();
-    uint32_t wait = wifi_boot();
-    const TickType_t since = xTaskGetTickCount();
+    radio_begin(wifi_load());
+    tang_ble_boot(); // without the radio it only reads the pairings
+    if (radio_now() == RADIO_WIFI)
+        wifi_boot();
     for (;;) {
-        const TickType_t gone = xTaskGetTickCount() - since;
-        const bool given = ulTaskNotifyTake(pdTRUE,
-            !wait ? portMAX_DELAY : gone < wait ? wait - gone : 0);
-        if (!given) {
-            wait = 0;
-            wifi_boot_now();
-            continue;
-        }
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         const uint8_t code = (uint8_t)run(s_line);
         const uint8_t number = s_number;
         memset(s_line, 0, sizeof(s_line)); // there may be a password in it
