@@ -14,13 +14,20 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::arch::{sync::Mutex, timer::uptime_ms};
 use crate::prelude::*;
 use crate::vfs::devfs::Device;
-use crate::{console, scheduler};
+use crate::{console, input, scheduler};
+use crate::scheduler::process;
 use frame::{Decoder, Event, DATA_MAX, WIRE};
 
 const HELLO: u8 = 0x01;
 const BYE: u8 = 0x02;
 const CONSOLE: u8 = 0x10;
 const STATUS: u8 = 0x20;
+const COMMAND: u8 = 0x30;
+const OUTPUT: u8 = 0x31;
+const DONE: u8 = 0x32;
+const KEYBOARD: u8 = 0x40;
+const MOUSE: u8 = 0x41;
+const PAD: u8 = 0x42;
 const ASK: &[u8] = b"\x1b_EspressoTang link 1\x1b\\";
 const ANSWER_MS: u64 = 300;
 
@@ -32,6 +39,15 @@ struct Link {
     asked_until: u64,
     typed: VecDeque<u8>,
     status: Option<Vec<u8>>,
+    command: Command,
+}
+
+/// The one that was last given to the BL616.
+struct Command {
+    number: u8,
+    running: bool,
+    output: VecDeque<u8>,
+    code: u8,
 }
 
 static LINK: Mutex<Link> = Mutex::new(Link {
@@ -39,6 +55,7 @@ static LINK: Mutex<Link> = Mutex::new(Link {
     asked_until: 0,
     typed: VecDeque::new(),
     status: None,
+    command: Command { number: 0, running: false, output: VecDeque::new(), code: 0 },
 });
 
 struct Wire(UnsafeCell<[u8; WIRE]>);
@@ -73,8 +90,18 @@ pub fn close() {
 }
 
 impl Link {
-    fn ask(&mut self) {
+    /// What was held or running there is so no more.
+    fn lost(&mut self) {
         LINKED.store(false, Ordering::Relaxed);
+        input::release();
+        if core::mem::take(&mut self.command.running) {
+            self.command.output.extend(b"bt: the BL616 has started again\n");
+            self.command.code = 1;
+        }
+    }
+
+    fn ask(&mut self) {
+        self.lost();
         self.decoder = Decoder::new();
         self.asked_until = uptime_ms() + ANSWER_MS;
         console::put_all(ASK);
@@ -98,7 +125,27 @@ impl Link {
             Event::Message(HELLO) => LINKED.store(true, Ordering::Relaxed),
             Event::Message(CONSOLE) if linked => self.typed.extend(self.decoder.data()),
             Event::Message(STATUS) if linked => self.status = Some(self.decoder.data().to_vec()),
+            Event::Message(kind) if linked => self.message(kind),
             Event::Message(_) | Event::Bad => {}
+        }
+    }
+
+    fn message(&mut self, kind: u8) {
+        let Self { decoder, typed, command, .. } = self;
+        match (kind, decoder.data()) {
+            (KEYBOARD, report) => input::keyboard(report, |byte| typed.push_back(byte)),
+            (MOUSE, data) => input::mouse(data),
+            (PAD, data) => input::pad(data),
+            (OUTPUT, [number, text @ ..]) if command.running && *number == command.number => {
+                if command.output.len() < OUTPUT_MAX {
+                    command.output.extend(text);
+                }
+            }
+            (DONE, [number, code]) if command.running && *number == command.number => {
+                command.running = false;
+                command.code = *code;
+            }
+            _ => {}
         }
     }
 }
@@ -107,7 +154,11 @@ impl Link {
 pub fn read_byte() -> Option<u8> {
     let mut link = LINK.lock();
     while link.typed.is_empty() {
-        let byte = console::read_uart()?;
+        let Some(byte) = console::read_uart() else {
+            let typed = &mut link.typed;
+            input::tick(|byte| typed.push_back(byte));
+            break;
+        };
         link.receive(byte);
     }
     link.typed.pop_front()
@@ -129,13 +180,18 @@ fn wait(what: impl Fn() -> bool) -> bool {
     true
 }
 
+fn linked() -> bool {
+    if !LINKED.load(Ordering::Relaxed) {
+        start();
+        return wait(|| LINKED.load(Ordering::Relaxed));
+    }
+    true
+}
+
 fn status() -> Option<Vec<u8>> {
     for _ in 0..2 {
-        if !LINKED.load(Ordering::Relaxed) {
-            start();
-            if !wait(|| LINKED.load(Ordering::Relaxed)) {
-                return None;
-            }
+        if !linked() {
+            return None;
         }
         LINK.lock().status = None;
         crate::arch::interrupts::critical_section(|| send(STATUS, &[]));
@@ -143,7 +199,7 @@ fn status() -> Option<Vec<u8>> {
             return LINK.lock().status.clone();
         }
         // Nothing: ask again from the start.
-        LINKED.store(false, Ordering::Relaxed);
+        LINK.lock().lost();
     }
     None
 }
@@ -165,5 +221,75 @@ impl Device for Bl616 {
 
     fn write(&self, _off: u64, _buf: &[u8]) -> KResult<usize> {
         Err(KError::NotSupported)
+    }
+}
+
+/// /dev/bluetooth: a command for the BL616 is written, and then its output read
+/// until it ends. Its status is what the ioctl gives.
+pub struct Bluetooth;
+
+const BT_CODE: u32 = 0x7101;
+/// Of output nobody reads, this much is kept.
+const OUTPUT_MAX: usize = 64 * 1024;
+
+impl Bluetooth {
+    fn send(number: u8, text: &[u8]) {
+        let mut data = [0; DATA_MAX];
+        data[0] = number;
+        data[1..1 + text.len()].copy_from_slice(text);
+        crate::arch::interrupts::critical_section(|| send(COMMAND, &data[..1 + text.len()]));
+    }
+}
+
+impl Device for Bluetooth {
+    fn read(&self, _off: u64, buf: &mut [u8]) -> KResult<usize> {
+        loop {
+            crate::tty::poll();
+            {
+                let command = &mut LINK.lock().command;
+                let n = command.output.len().min(buf.len());
+                if n > 0 || !command.running || buf.is_empty() {
+                    buf.iter_mut().zip(command.output.drain(..n)).for_each(|(to, from)| *to = from);
+                    return Ok(n);
+                }
+            }
+            if process::caller_has_signal() {
+                // Nobody waits for it now. One that only watches ends.
+                let number = {
+                    let command = &mut LINK.lock().command;
+                    command.running = false;
+                    command.number
+                };
+                Self::send(number, &[]);
+                return Err(KError::Interrupted);
+            }
+            scheduler::sleep_ms(10);
+        }
+    }
+
+    fn write(&self, _off: u64, buf: &[u8]) -> KResult<usize> {
+        if buf.len() >= DATA_MAX {
+            return Err(KError::InvalidArgument);
+        }
+        if !linked() {
+            return Err(KError::NotFound);
+        }
+        let number = {
+            let command = &mut LINK.lock().command;
+            command.number = command.number.wrapping_add(1);
+            command.running = true;
+            command.output.clear();
+            command.code = 1;
+            command.number
+        };
+        Self::send(number, buf);
+        Ok(buf.len())
+    }
+
+    fn ioctl(&self, cmd: u32, _arg: usize) -> KResult<usize> {
+        match cmd {
+            BT_CODE => Ok(LINK.lock().command.code as usize),
+            _ => Err(KError::NotSupported),
+        }
     }
 }

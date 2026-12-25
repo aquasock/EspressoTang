@@ -11,6 +11,9 @@
 #define SERVICE_BAUD 14400
 
 void usb_start(void);
+// Starting the radio stops the clock USB runs from. The PC sees the port go and
+// come back.
+void usb_restart(void);
 bool usb_service(void);
 bool usb_open(void);
 

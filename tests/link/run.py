@@ -31,6 +31,7 @@ MUTANTS = [
     ("bl616/src/bridge.c", "++s_stray == STRAY_MAX", "false"),
     ("bl616/src/bridge.c", "        plain = i + 1;", "        plain = i;"),
     ("bl616/src/bridge.c", "    s_stray = 0;\n    switch", "    switch"),
+    ("bl616/src/bridge.c", "    if (bridge.linked)\n        send(type, data, len);", "    send(type, data, len);"),
     ("kernel/src/link/frame.rs", "self.open = !good;", "self.open = false;"),
     ("kernel/src/link/frame.rs", "if next != self.len || body < 3", "if body < 3"),
     ("kernel/src/link/frame.rs", "crc == crc16(self.hold[..body - 2].iter().copied())", "true"),
@@ -218,6 +219,13 @@ def judge(root, work, rounds):
         expect("the console", e.from_fpga(wire, r) == (b"".join(parts), b""))
         expect("still in messages", e.c.ends_linked())
         expect("the status", e.from_fpga(bl616.encode(0x20), r) == (b"", bl616.encode(0x20, status)))
+        command, out = some(r, MAX), C.create_string_buffer(MAX)
+        expect("a command shows nothing", e.from_fpga(bl616.encode(0x30, command), r) == (b"", b""))
+        n = e.c.ends_command(out)
+        expect("a command", out.raw[:n] == command)
+        e.fpga = b""
+        e.c.link_send(0x40, command, C.c_size_t(len(command)))
+        expect("a report", e.fpga == bl616.encode(0x40, command))
         # The kernel asking again, as after its restart, is answered.
         expect("asked again", e.from_fpga(ASK, r) == (ASK, bl616.encode(1, status)))
         if r.random() < 0.5:
@@ -228,6 +236,9 @@ def judge(root, work, rounds):
             expect("the boot ROM's words", e.from_fpga(text, r)[0] == text)
             expect("no more messages", not e.c.ends_linked())
         expect("plain again", e.from_usb(typed) == typed)
+        e.fpga = b""
+        e.c.link_send(0x40, typed, C.c_size_t(len(typed)))
+        expect("no report into plain text", e.fpga == b"")
 
 
 def one(root, rounds):

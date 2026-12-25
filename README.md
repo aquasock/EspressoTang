@@ -6,7 +6,7 @@ Console 138K.
 **Status: the board starts by itself, the core from its flash and the kernel from
 the SD card. `sh` and some forty small programs run on the AE350, with the
 console on HDMI and over USB. The card's FAT32 volume is at `/sd`, and `/root` and
-`/etc` are kept on it. No input devices yet: typing comes over USB.**
+`/etc` are kept on it. Bluetooth keyboards, mice and gamepads work.**
 
 ## The design
 
@@ -20,10 +20,10 @@ TinyDesk Shell rather than running beside them.
 - **The USB-A port is an I2C bus**, as in
   [TinyTang](https://github.com/aquasock/TinyTang): a Wii Classic controller and
   a DS3231 clock. There is no USB host in the FPGA and no wired USB devices.
-- **The BL616 is a peripheral**, the board's radio. Its firmware, `bl616/`, so far
-  leaves the SD card to the FPGA, passes the console to a PC, answers EspressoOS
-  as `/dev/bl616` and replaces itself over USB. Next it brings the Bluetooth
-  keyboard, mouse and gamepads, and then Wi-Fi.
+- **The BL616 is a peripheral**, the board's radio. Its firmware, `bl616/`,
+  leaves the SD card to the FPGA, passes the console to a PC, brings Bluetooth
+  keyboards, mice and gamepads, answers EspressoOS as `/dev/bl616` and replaces
+  itself over USB. Wi-Fi is next.
 
 Loading another core, such as TinyNES, replaces the whole FPGA and so ends
 EspressoOS until its own core is loaded again.
@@ -43,8 +43,8 @@ The kernel source is
 
 It is done, and so are an SD card controller in the FPGA and the card's FAT32
 volume, with files and settings on it, starting without a PC, and the console on
-HDMI, and a base firmware for the BL616. Next, in order: Bluetooth and then Wi-Fi
-through the BL616; then the I2C controller and clock.
+HDMI, and the BL616's firmware with Bluetooth. Next, in order: Wi-Fi through the
+BL616; then the I2C controller and clock.
 
 ## Building and running
 
@@ -93,6 +93,19 @@ cut in the update's last 15 seconds, needs the BOOT button inside the case:
 loader. The kernel and this firmware speak in messages with checksums over the
 console's UART (`bl616/src/frame.h`), and in plain text until the kernel asks.
 
+`bt` lists the Bluetooth devices, and `bt help` its commands. `bt keyboard pair`,
+`bt mouse pair`, `bt combo pair` (a keyboard and touchpad in one) and
+`bt gamepad pair` each take a device that is in pairing mode; it then reconnects by
+itself. Two LE devices (keyboard, mouse, combo) and two gamepads (Bluetooth Classic)
+can be connected. Used so far: Logitech M750, Rii K06, and an 8BitDo pad in Switch
+mode. The keyboard types into the console, with a US layout. `/dev/mouse` and
+`/dev/gamepad` give the mouse and the pads to programs, and `inputs` shows them
+live. The pairings are in the BL616's own flash, which updates leave alone.
+
+The BL616 starts its console and updater before the radio. If the radio has failed
+to start twice in a row, it stays off at power-up until `bt radio on`, so a bad
+firmware can still be replaced over USB.
+
 The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
 the Lumen font at twice its size, with colours and no history. A crash's last words
 stay on it. Programs are told its size, so a USB terminal of another width shows
@@ -114,7 +127,8 @@ compares the HDMI transmitter with the one it came from.
 `tests/screen/run.py` compares the screen's terminal with pyte on the PC, and
 `tools/line_test.py` types at the board's prompt over lines that wrap; both need
 pyte (`pip install pyte`). `tests/link/run.py` compares the kernel's, the BL616's
-and `tools/bl616.py`'s sides of the link on the PC.
+and `tools/bl616.py`'s sides of the link on the PC, and `tests/bluetooth/run.py`
+tests the keyboard's keys and the BL616's storage, with power cuts.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the
@@ -129,4 +143,5 @@ and reference records. `.ai/bootstrap.md` says how to read it.
 
 ## Licence
 
-GPL-3.0-or-later; see `LICENSE` and `THIRD_PARTY.md`.
+GPL-3.0-or-later; see `LICENSE` and `THIRD_PARTY.md`. The code in `bl616/` may also
+be linked with Bouffalo's closed libraries: `bl616/LICENSE-EXCEPTION`.

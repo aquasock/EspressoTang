@@ -14,6 +14,7 @@ mod fs;
 mod heap;
 mod image;
 mod init;
+mod input;
 mod ktest;
 mod link;
 mod scheduler;

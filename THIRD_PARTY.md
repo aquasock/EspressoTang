@@ -181,12 +181,21 @@ EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.
 - `src/update.c` and `src/usb.c` follow [TinyTang](https://github.com/aquasock/TinyTang)'s
   `tang_fw_update.c` and `usb_cdc_bl616.c`, and `usb_config.h` is TinyTang's. TinyTang
   is distributed under the MIT License, below.
+- `bluetooth/` is TinyTang's Bluetooth host for keyboards, mice and gamepads, from
+  its `ports/bl616` at commit `0192ae9` and changed here, under the same licence;
+  `port.h` there is this project's own. `src/crash.c` follows its `tang_crash.c`.
 - `FreeRTOSConfig.h` is from an example in Bouffalo's SDK. It is Copyright (C) 2019
   Amazon.com, Inc. or its affiliates, under the MIT License, in the file.
 
 The image is built with [Bouffalo's SDK](https://github.com/bouffalolab/bouffalo_sdk)
 2.3.36, which is not copied here: Bouffalo's drivers (Apache-2.0), CherryUSB,
-Copyright (c) 2022 sakumisu (Apache-2.0), and the FreeRTOS kernel (MIT).
+Copyright (c) 2022 sakumisu (Apache-2.0), the FreeRTOS kernel (MIT), and a
+Bluetooth host derived from the Zephyr Project's, Copyright (c) Intel Corporation,
+Nordic Semiconductor ASA and others (Apache-2.0).
+
+Some of the SDK's libraries, the Bluetooth controller among them, come only in
+compiled form. `bl616/LICENSE-EXCEPTION` names them, and permits linking this
+project's GPL code in `bl616/` with them. It covers nothing outside `bl616/`.
 
 ```
 MIT License

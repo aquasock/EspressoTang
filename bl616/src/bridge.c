@@ -25,6 +25,12 @@ static void send_status(uint8_t type)
     send(type, text, status_text(text, sizeof(text)));
 }
 
+void link_send(uint8_t type, const void *data, size_t len)
+{
+    if (bridge.linked)
+        send(type, data, len);
+}
+
 static void message(uint8_t type, const uint8_t *data, size_t len)
 {
     s_stray = 0;
@@ -37,6 +43,9 @@ static void message(uint8_t type, const uint8_t *data, size_t len)
         break;
     case MSG_STATUS:
         send_status(MSG_STATUS);
+        break;
+    case MSG_COMMAND:
+        command_message(data, len);
         break;
     }
 }

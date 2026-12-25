@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "bflb_irq.h"
+#include "bl616_glb.h"
 #include "usbd_core.h"
 #include "usbd_cdc_acm.h"
 
@@ -166,6 +167,14 @@ void usb_start(void)
     usbd_add_endpoint(BUS, &s_out_ep);
     usbd_add_endpoint(BUS, &s_in_ep);
     usbd_initialize(BUS, 0, event);
+}
+
+void usb_restart(void)
+{
+    GLB_Set_USB_CLK_From_WIFIPLL(1);
+    s_configured = s_dtr = false;
+    usbd_deinitialize(BUS);
+    usb_start();
 }
 
 bool usb_service(void)

@@ -18,4 +18,8 @@ size_t status_text(char *out, size_t max)
     return max;
 }
 void ends_start(out_t usb, out_t fpga) { s_usb = usb; s_fpga = fpga; }
+static uint8_t s_command[LINK_DATA_MAX];
+static size_t s_command_len;
+void command_message(const uint8_t *data, size_t len) { memcpy(s_command, data, s_command_len = len); }
+size_t ends_command(uint8_t *out) { memcpy(out, s_command, s_command_len); return s_command_len; }
 int ends_linked(void) { return bridge.linked; }

@@ -21,10 +21,16 @@ typedef struct {
 
 extern volatile bridge_state_t bridge;
 
+// Provided by command.c, or the test.
+void command_message(const uint8_t *data, size_t len);
+
+// A message to EspressoOS, of at most LINK_DATA_MAX bytes; dropped if it does
+// not speak in messages.
+void link_send(uint8_t type, const void *data, size_t len);
+
 void bridge_from_fpga(const uint8_t *data, size_t len);
 
-// At most LINK_DATA_MAX bytes. While `bridge.linked`, EspressoOS must have
-// some 10 ms after each call to empty its buffer.
+// At most LINK_DATA_MAX bytes.
 void bridge_from_usb(const uint8_t *data, size_t len);
 
 #endif

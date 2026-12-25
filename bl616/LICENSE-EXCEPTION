@@ -1,0 +1,26 @@
+Additional permission for the BL616's firmware
+==============================================
+
+This applies to the files in this directory, bl616/, that are marked
+GPL-3.0-or-later. It applies to nothing else in EspressoTang.
+
+Bouffalo Lab's SDK (bouffalo_sdk) supplies some of its libraries for the BL616
+only in compiled form. Those that the firmware is linked with are:
+
+    libbtblecontroller_bl616_ble1m2s1bredr1.a   the Bluetooth controller
+    libbtprofile_bl616.a                        Bluetooth Classic profiles
+    libbl616_phyrf.a                            the radio's calibration
+    libpka_bl616.a                              public-key arithmetic
+    libcsi_xt900p32f_dsp.a                      signal processing
+
+Additional permission under GNU GPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it
+with the libraries that Bouffalo Lab's SDK supplies only in compiled form (or
+modified versions of those libraries), containing parts covered by the terms
+under which Bouffalo Lab supplies them, the licensors of this Program grant you
+additional permission to convey the resulting work. Corresponding Source for a
+non-source form of such a combination need not include the source code for those
+libraries.
+
+You may remove this permission from your own copy, as section 7 says.
