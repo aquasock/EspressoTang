@@ -173,3 +173,41 @@ THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
 The box and arrow glyphs in `kernel/src/screen/boxes.rs` and `arrows.rs` are
 EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.
+
+## The BL616's firmware
+
+`bl616/` is this project's own, but for these:
+
+- `src/update.c` and `src/usb.c` follow [TinyTang](https://github.com/aquasock/TinyTang)'s
+  `tang_fw_update.c` and `usb_cdc_bl616.c`, and `usb_config.h` is TinyTang's. TinyTang
+  is distributed under the MIT License, below.
+- `FreeRTOSConfig.h` is from an example in Bouffalo's SDK. It is Copyright (C) 2019
+  Amazon.com, Inc. or its affiliates, under the MIT License, in the file.
+
+The image is built with [Bouffalo's SDK](https://github.com/bouffalolab/bouffalo_sdk)
+2.3.36, which is not copied here: Bouffalo's drivers (Apache-2.0), CherryUSB,
+Copyright (c) 2022 sakumisu (Apache-2.0), and the FreeRTOS kernel (MIT).
+
+```
+MIT License
+
+Copyright (c) 2026 the TinyTang contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

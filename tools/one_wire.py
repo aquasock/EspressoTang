@@ -8,6 +8,9 @@
     tools/one_wire.py start [--hold]
     tools/one_wire.py console
 
+With this project's firmware in the BL616 running, the port is that firmware's
+and all this but a core's loading works the same.
+
 In one-wire mode the BL616 poses as an FT2232C.  Linux caps that type at
 3 Mbaud and silently gives 9600 for anything above, but the bridge itself
 accepts an FT2232H's SET_BAUDRATE.  So the port is opened at 2 Mbaud and the
@@ -40,21 +43,25 @@ import serial
 
 BAUD = 5_000_000                # TinyVCMI's AE350 UART, UART_DIV2 = 30
 PORT_GLOB = "/dev/serial/by-id/usb-SIPEED_USB_Debugger_*-if01-port0"
+# The same UART through this project's firmware in the BL616, a plain port.
+BL616_GLOB = "/dev/serial/by-id/usb-EspressoTang_BL616_*-if00"
 VID, PID, CHANNEL_B = 0x0403, 0x6010, 2
 FRACTION = (0, 3, 2, 4, 1, 5, 6, 7)     # FTDI's code for each eighth
 REAL_SERIAL = serial.Serial
 
 
 def find_port():
-    ports = glob.glob(PORT_GLOB)
+    ports = glob.glob(PORT_GLOB) + glob.glob(BL616_GLOB)
     if len(ports) != 1:
-        sys.exit(f"one_wire: found {len(ports)} one-wire ports; is the board on "
-                 "the OTG cable alone?")
+        sys.exit(f"one_wire: found {len(ports)} of the board's ports; is its OTG "
+                 "port on the PC?")
     return ports[0]
 
 
 def set_rate(baud):
     """Set the UART channel's rate from the FT2232H's 12 MHz base; return it."""
+    if glob.glob(BL616_GLOB):
+        return BAUD             # its rate on the UART is fixed
     eighths = round(12_000_000 * 8 / baud)
     code = (eighths >> 3) | FRACTION[eighths & 7] << 14 | 0x20000
     usb = ctypes.CDLL("libusb-1.0.so.0")

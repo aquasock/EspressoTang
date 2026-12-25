@@ -168,6 +168,7 @@ pub fn init() -> KResult<Arc<DevFs>> {
     register_node(&devfs, "console", crate::tty::console())?;
     register_node(&devfs, "tty", crate::tty::console())?;
     register(&devfs, "kernel", unsize!(Arc::new(crate::image::Image) => dyn Device))?;
+    register(&devfs, "bl616", unsize!(Arc::new(crate::link::Bl616) => dyn Device))?;
     register(&devfs, "ktest", unsize!(Arc::new(crate::ktest::KTest) => dyn Device))?;
     Ok(devfs)
 }

@@ -1,6 +1,7 @@
 /target
 **/target/
 /build/
+/bl616/build/
 *.elf
 *.bin
 __pycache__/

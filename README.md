@@ -20,10 +20,10 @@ TinyDesk Shell rather than running beside them.
 - **The USB-A port is an I2C bus**, as in
   [TinyTang](https://github.com/aquasock/TinyTang): a Wii Classic controller and
   a DS3231 clock. There is no USB host in the FPGA and no wired USB devices.
-- **The BL616 is a peripheral.** Later it brings the Bluetooth keyboard, mouse
-  and gamepads, perhaps Wi-Fi, and swaps in other FPGA cores. For the first
-  milestone it is only the board's one-wire USB debugger, with no firmware of
-  this project's.
+- **The BL616 is a peripheral**, the board's radio. Its firmware, `bl616/`, so far
+  leaves the SD card to the FPGA, passes the console to a PC, answers EspressoOS
+  as `/dev/bl616` and replaces itself over USB. Next it brings the Bluetooth
+  keyboard, mouse and gamepads, and then Wi-Fi.
 
 Loading another core, such as TinyNES, replaces the whole FPGA and so ends
 EspressoOS until its own core is loaded again.
@@ -43,8 +43,8 @@ The kernel source is
 
 It is done, and so are an SD card controller in the FPGA and the card's FAT32
 volume, with files and settings on it, starting without a PC, and the console on
-HDMI. Next, in order: the I2C controller and clock; then Bluetooth through the
-BL616.
+HDMI, and a base firmware for the BL616. Next, in order: Bluetooth and then Wi-Fi
+through the BL616; then the I2C controller and clock.
 
 ## Building and running
 
@@ -54,11 +54,18 @@ unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
 `fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9 10 11 12` builds the FPGA
 core, one placement for each seed, in about an hour. It needs TinyVCMI and
 Tang-Build beside this repository. Use a seed reported as PASS; with seeds 1 to 12 that was seed 8.
+
 The board runs from either USB-C port. The power port's data lines go to the
-FPGA; the OTG port's go to the BL616, which is Sipeed's USB debugger when a PC is
-there. The BL616 must hold no firmware that takes the SD card, as TinyTang and
-TangCore do: with its application area blank the board starts from a wall
-supply on either port (records BRD-004 and BRD-005).
+FPGA; the OTG port's go to the BL616. What the BL616 runs depends on the power
+(records BRD-004 and BRD-005):
+
+| Plugged in | The BL616 is |
+|---|---|
+| the wall, on either port | this project's firmware |
+| the wall on the power port, then a PC on the OTG port | this project's firmware, with the console on USB |
+| only a PC, on the OTG port | Sipeed's USB debugger: console and core loading, no radio |
+
+It must hold no firmware that takes the SD card, as TinyTang and TangCore do.
 
 `tools/load_core.sh <core.fs>` loads it into a board in one-wire mode until its
 power is cut. `tools/flash_core.py write <core.fs>` puts it in the flash the FPGA
@@ -75,6 +82,16 @@ the ROM waits for the PC. `tools/load_core.sh --hold` makes it wait from the sta
 `make run` loads the kernel from the PC, whatever is running, and stays as the
 console. `make console` joins a kernel that is already running. Ctrl-] leaves;
 Ctrl-\ three times sends the board back to its boot ROM.
+
+`make` in `bl616/` builds the BL616's firmware, with Bouffalo's SDK and Tang-Build
+beside this repository. `tools/bl616.py update` puts it on the board over USB, with
+the board on the wall and the PC on the OTG port; the board must then lose all
+power once. `tools/bl616.py check` says whether the image installed is the one
+built, and `status` what is running. Only the first install, or one after a power
+cut in the update's last 15 seconds, needs the BOOT button inside the case:
+`tools/bl616.py install`. Never use the SDK's `make flash`; it overwrites Sipeed's
+loader. The kernel and this firmware speak in messages with checksums over the
+console's UART (`bl616/src/frame.h`), and in plain text until the kernel asks.
 
 The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
 the Lumen font at twice its size, with colours and no history. A crash's last words
@@ -96,7 +113,8 @@ PC `tests/boot/run.py` tests the boot ROM's side of the card and
 compares the HDMI transmitter with the one it came from.
 `tests/screen/run.py` compares the screen's terminal with pyte on the PC, and
 `tools/line_test.py` types at the board's prompt over lines that wrap; both need
-pyte (`pip install pyte`).
+pyte (`pip install pyte`). `tests/link/run.py` compares the kernel's, the BL616's
+and `tools/bl616.py`'s sides of the link on the PC.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

@@ -12,7 +12,7 @@ use crate::arch::sync::Mutex;
 use crate::prelude::*;
 use crate::scheduler::{self, process, task::Tid};
 use crate::vfs::{Inode, InodeKind};
-use crate::{arch, console, screen};
+use crate::{arch, console, link, screen};
 
 const TC_RAW: u32 = 0x7001;
 const TC_WINSIZE: u32 = 0x7002;
@@ -123,7 +123,7 @@ pub fn poll() {
     let mut signal = None;
     let group = {
         let mut tty = TTY.lock();
-        while let Some(byte) = console::read_byte() {
+        while let Some(byte) = link::read_byte() {
             signal = tty.receive(byte).or(signal);
         }
         if !tty.input.is_empty() || tty.end_of_file {

@@ -3,7 +3,7 @@
 
 use core::fmt::{self, Write};
 
-use crate::{arch::interrupts, screen};
+use crate::{arch::interrupts, link, screen};
 
 const DATA: *mut u32 = 0xE800_0000 as *mut u32;
 const STATUS: *mut u32 = 0xE800_0004 as *mut u32;
@@ -20,21 +20,27 @@ fn put(byte: u8) {
     }
 }
 
-/// Before the kernel stops: wait until the last byte has left the pin, and
+/// Straight to the UART; `link` decides what goes there.
+pub fn put_all(bytes: &[u8]) {
+    bytes.iter().for_each(|&b| put(b));
+}
+
+/// Before the kernel stops: leave the UART plain, wait until the last byte has left the pin, and
 /// have the screen show it all.
 pub fn finish() {
+    link::close();
     while unsafe { STATUS.read_volatile() } & TX_IDLE == 0 {}
     screen::show_last();
 }
 
-pub fn read_byte() -> Option<u8> {
+pub fn read_uart() -> Option<u8> {
     let word = unsafe { RX.read_volatile() };
     (word & RX_VALID != 0).then_some(word as u8)
 }
 
 pub fn write_bytes(bytes: &[u8]) {
     interrupts::critical_section(|| {
-        bytes.iter().for_each(|&b| put(b));
+        link::write(bytes);
         screen::write(bytes);
     });
 }

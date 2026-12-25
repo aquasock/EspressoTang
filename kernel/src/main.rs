@@ -15,6 +15,7 @@ mod heap;
 mod image;
 mod init;
 mod ktest;
+mod link;
 mod scheduler;
 mod screen;
 mod sd;
@@ -40,6 +41,7 @@ extern "C" fn kernel_main() -> ! {
     scheduler::init();
     arch::timer::init();
     screen::start();
+    link::start();
     scheduler::spawn("init", init::run, 0, 0, scheduler::PRIO_DEFAULT).expect("init");
     scheduler::run()
 }
