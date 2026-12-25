@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "command.h"
 
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +9,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
+#include "air.h"
 #include "bridge.h"
 #include "crash.h"
 #include "frame.h"
@@ -121,6 +123,7 @@ static const struct {
     { "wifi", wifi_command, NULL }, // EspressoOS's `wifi` sends these,
     { "radio", radio, "on | off: whether it starts at power-up" },
     { "details", cmd_details, "on | off: how keyboards and mice are set up" },
+    { "air", air_command, NULL }, // for measuring
     { "crash", crash, NULL },
 };
 

@@ -116,8 +116,11 @@ joined with a password is not used if it no longer asks for one.
 `ping HOST` tests the way to another machine, by name or address, and `nc HOST PORT`
 opens a TCP connection. Programs have EspressoWatch's sockets, for TCP, UDP and ICMP
 over IPv4; they can connect but not yet listen. `/dev/net` has the address. The board
-answers pings itself, and has no other service. TCP was measured at 260 to 310 KB/s to
-the board and 115 to 330 KB/s from it.
+answers pings itself, and has no other service. With no Bluetooth device connected TCP
+was measured at 170 to 330 KB/s to the board and 115 to 330 KB/s from it. The two share
+an antenna, so a connected keyboard or gamepad makes it slower. Beside Wi-Fi the firmware
+gives links that are running a low priority and has gamepads report every 15 ms; that is
+in log 20 and still to be tested as a whole. `bt air` shows the priorities.
 
 The BL616 starts its console and updater before either radio. If Bluetooth has failed
 to start twice in a row, it stays off at power-up until `bt radio on`, and Wi-Fi the

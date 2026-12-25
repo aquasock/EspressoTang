@@ -16,6 +16,7 @@
 #include "supplicant.h"
 #include "wl80211.h"
 
+#include "air.h"
 #include "bridge.h"
 #include "command.h"
 #include "frame.h"
@@ -254,6 +255,7 @@ static void manager(void *arg)
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200));
         const bool is = joined();
+        air_step(is);
         if (is && !was) {
             wl80211_sta_set_ps(0);
             wait = RETRY_MS;

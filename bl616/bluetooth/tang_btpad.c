@@ -62,6 +62,9 @@ int bt_get_local_public_address(bt_addr_le_t *adv_addr);
 struct net_buf *bt_l2cap_create_pdu_timeout(struct net_buf_pool *pool,
                                             size_t reserve, s32_t timeout);
 
+/* hci_core.h: a connection's handle. */
+int bt_hci_get_conn_handle(const struct bt_conn *conn, u16_t *conn_handle);
+
 #define BTPAD_HCI_PIN_CODE_REPLY 0x040Du   /* Link Control, OCF 0x0D */
 
 #define BTPAD_PSM_CTRL      0x0011u
@@ -69,6 +72,10 @@ struct net_buf *bt_l2cap_create_pdu_timeout(struct net_buf_pool *pool,
 #define BTPAD_MTU           672u      /* the BR/EDR default */
 #define BTPAD_PAD_OPENS_MS  3000u
 #define BTPAD_RAW_MAX       49        /* a Switch full report; 0x3F is 13 */
+#define BTPAD_IDLE_MS       400u      /* a pad says nothing while nothing changes */
+#define BTPAD_MODE_MS       2000u     /* from one request for a mode to the next */
+#define BTPAD_MODE_TRIES    5
+#define BTPAD_SETTLED_MS    5000u     /* a new link has its channels and its mode */
 #define BTPAD_NOTES         8
 #define BTPAD_NOTE_LEN      72
 #define BTPAD_SCAN_MAX      16
@@ -96,6 +103,15 @@ typedef struct {
     uint8_t raw[BTPAD_RAW_MAX];        /* the latest report, for `watch` */
     uint8_t raw_len;
     uint32_t raw_seq;
+    /* The link's mode: the interval it is in sniff mode with, in slots of
+     * 0.625 ms, or 0 when it is active; the settings it was asked with; and
+     * when it may be asked again. */
+    volatile uint16_t slots;
+    volatile uint8_t mode_status;      /* the controller's last answer */
+    uint8_t mode_set, mode_tries;
+    uint64_t mode_next;
+    /* The time between reports, since the status was last shown. */
+    uint32_t last_ms, gaps, gaps_20, gaps_50, gaps_100, gap_max;
 } btpad_t;
 
 /* Static, because the stack holds pointers to the channels inside. */
@@ -288,6 +304,15 @@ static int chan_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
         return 0;                     /* control: handshakes, nothing to read */
     }
     p->reports++;
+    const uint32_t ms = (uint32_t)bflb_mtimer_get_time_ms(), gap = ms - p->last_ms;
+    p->last_ms = ms;
+    if (gap < BTPAD_IDLE_MS) {
+        p->gaps++;
+        p->gaps_20 += gap > 20;
+        p->gaps_50 += gap > 50;
+        p->gaps_100 += gap > 100;
+        p->gap_max = gap > p->gap_max ? gap : p->gap_max;
+    }
     const uint8_t n = (uint8_t)(buf->len < BTPAD_RAW_MAX ? buf->len : BTPAD_RAW_MAX);
     if (n != p->raw_len || memcmp(p->raw, buf->data, n) != 0) {
         taskENTER_CRITICAL();
@@ -405,6 +430,10 @@ void tang_btpad_connected(struct bt_conn *conn, u8_t err)
     }
     p->ctrl_asked = p->intr_asked = false;
     p->linked_ms = bflb_mtimer_get_time_ms();
+    p->slots = 0;
+    p->mode_tries = 0;
+    p->mode_status = 0;
+    p->mode_next = p->linked_ms + BTPAD_MODE_MS;
     p->linked = true;
     tang_ble_btpad_signal();
 }
@@ -646,6 +675,133 @@ static void pin_reply(btpad_t *p)
     note("pad %d: answered the PIN with this board's address (%d)", slot_no(p), rc);
 }
 
+/* ---------------------------------------------------------- sniff mode
+ *
+ * An active link is on the air all the time, and Wi-Fi, on the same antenna,
+ * gets almost nothing.  In sniff mode the two sides meet once an interval. */
+
+static volatile bool s_quiet;
+static volatile uint8_t s_mode_set = 1;    /* counts changes of the settings */
+static volatile uint16_t s_sniff = 24, s_attempt = 4, s_timeout = 1;    /* slots */
+
+int __real_bt_recv(struct net_buf *buf);
+int __wrap_bt_recv(struct net_buf *buf)
+{
+    /* The SDK only logs a change of mode. */
+    const struct bt_hci_evt_mode_change *ev = (const void *)(buf->data + 2);
+    if (bt_buf_get_type(buf) == BT_BUF_EVT && buf->len >= 2 + sizeof *ev &&
+        buf->data[0] == BT_HCI_EVT_MODE_CHANGE) {
+        for (int i = 0; i < TANG_BTPAD_SLOTS; i++) {
+            btpad_t *p = &s_pad[i];
+            u16_t handle;
+            if (p->linked && p->conn != NULL && bt_hci_get_conn_handle(p->conn, &handle) == 0 &&
+                handle == ev->handle) {
+                /* A pad being switched off leaves sniff mode and then the link.
+                 * The controller crashes, reading through a null pointer, when
+                 * asked for sniff mode on a link that has just ended, so wait
+                 * until this one has either settled or is known to be gone. */
+                p->mode_next = bflb_mtimer_get_time_ms() + BTPAD_MODE_MS;
+                p->mode_status = ev->status;
+                if (ev->status == 0) {
+                    p->slots = ev->mode == BT_HCI_MODE_SNIFF ? ev->interval : 0;
+                }
+                tang_ble_btpad_signal();
+            }
+        }
+    }
+    return __real_bt_recv(buf);
+}
+
+void tang_btpad_quiet(bool quiet)
+{
+    s_quiet = quiet;
+    s_mode_set++;
+    tang_ble_btpad_signal();
+}
+
+static bool mode_due(btpad_t *p)
+{
+    if (!p->linked || p->conn == NULL || !p->intr_up) {
+        return false;
+    }
+    if (p->mode_set != s_mode_set) {
+        p->mode_tries = 0;
+        return p->slots != 0 || (s_quiet && s_sniff != 0);
+    }
+    return s_quiet && s_sniff != 0 && p->slots == 0 && p->mode_tries < BTPAD_MODE_TRIES;
+}
+
+static void mode_step(btpad_t *p)
+{
+    const uint64_t now = bflb_mtimer_get_time_ms();
+    u16_t handle;
+    if (!mode_due(p) || now < p->mode_next || bt_hci_get_conn_handle(p->conn, &handle) != 0) {
+        return;
+    }
+    p->mode_next = now + BTPAD_MODE_MS;
+    p->mode_tries++;
+    int rc;
+    if (p->slots != 0) {
+        rc = bt_br_conn_exit_sniff(p->conn);    /* the new settings come after it */
+        if (!(s_quiet && s_sniff != 0)) {
+            p->mode_set = s_mode_set;
+        }
+    } else {
+        p->mode_set = s_mode_set;
+        struct net_buf *buf = bt_hci_cmd_create(BT_HCI_OP_SNIFF_MODE,
+                                                sizeof(struct bt_hci_cp_sniff_mode));
+        if (buf == NULL) {
+            return;
+        }
+        struct bt_hci_cp_sniff_mode *cp = net_buf_add(buf, sizeof *cp);
+        cp->handle = handle;
+        cp->max_interval = s_sniff;
+        cp->min_interval = s_sniff / 4 * 2 > 6 ? s_sniff / 4 * 2 : 6;
+        cp->attempt = s_attempt;
+        cp->timeout = s_timeout;
+        rc = bt_hci_cmd_send_sync(BT_HCI_OP_SNIFF_MODE, buf, NULL);
+    }
+    if (rc != 0) {
+        note("pad %d: the radio refused a change of mode (%d)", slot_no(p), rc);
+    }
+}
+
+struct air_links tang_btpad_links(void)
+{
+    struct air_links links = { 0 };
+    for (int i = 0; i < TANG_BTPAD_SLOTS; i++) {
+        const btpad_t *p = &s_pad[i];
+        if (p->conn == NULL) {
+            links.away |= p->saved.valid && !p->saved.off;
+        } else if (p->intr_up && bflb_mtimer_get_time_ms() - p->linked_ms > BTPAD_SETTLED_MS) {
+            links.running = true;
+        } else {
+            links.starting = true;
+        }
+    }
+    return links;
+}
+
+static int cmd_sniff(int argc, char **argv)
+{
+    const int slots = argc >= 3 ? atoi(argv[2]) : -1;
+    const int attempt = argc >= 4 ? atoi(argv[3]) : s_attempt;
+    const int timeout = argc >= 5 ? atoi(argv[4]) : s_timeout;
+    if (slots < 0 || slots > 160 || slots % 2 != 0 || (slots != 0 && slots < 6) ||
+        attempt < 1 || attempt > 80 || timeout < 0 || timeout > 80) {
+        command_printf("usage: bt gamepad sniff SLOTS [ATTEMPT [TIMEOUT]], in 0.625 ms;"
+                       " even, 6 to 160, or 0 for none; it is %u %u %u\n",
+                       s_sniff, s_attempt, s_timeout);
+        return 1;
+    }
+    s_sniff = (uint16_t)slots;
+    s_attempt = (uint16_t)attempt;
+    s_timeout = (uint16_t)timeout;
+    s_mode_set++;
+    tang_ble_btpad_signal();
+    return 0;
+}
+
 static bool job_busy(void);
 static void job_step(void);
 
@@ -655,7 +811,7 @@ bool tang_btpad_busy(void)
         return true;
     }
     for (int i = 0; i < TANG_BTPAD_SLOTS; i++) {
-        if (waiting(&s_pad[i])) {
+        if (waiting(&s_pad[i]) || mode_due(&s_pad[i])) {
             return true;
         }
     }
@@ -672,6 +828,7 @@ void tang_btpad_work(void)
     const uint64_t now = bflb_mtimer_get_time_ms();
     for (int i = 0; i < TANG_BTPAD_SLOTS; i++) {
         btpad_t *p = &s_pad[i];
+        mode_step(p);
         if (!waiting(p)) {
             continue;
         }
@@ -1509,7 +1666,7 @@ static void cmd_status(void)
 {
     command_printf("gamepad: pairings %s\n", s_file_state);
     for (int i = 0; i < TANG_BTPAD_SLOTS; i++) {
-        const btpad_t *p = &s_pad[i];
+        btpad_t *p = &s_pad[i];
         if (!p->saved.valid && p->conn == NULL) {
             command_printf("  pad %d: empty\n", i + 1);
             continue;
@@ -1530,6 +1687,17 @@ static void cmd_status(void)
                     i + 1, t, p->saved.name[0] ? p->saved.name : "(no name)", kind, state,
                     (unsigned long)p->reports, (unsigned)tang_btpad_pad_word(i),
                     (unsigned)tang_btpad_core_word(i));
+        struct bt_conn_info ci;
+        if (p->intr_up && p->conn != NULL && bt_conn_get_info(p->conn, &ci) == 0) {
+            command_printf("  pad %d: %s, %s, interval %u slots, status %u; of %lu gaps %lu over"
+                           " 20 ms, %lu over 50, %lu over 100, longest %lu ms\n", i + 1,
+                           ci.role == BT_CONN_ROLE_MASTER ? "master" : "slave",
+                           p->slots ? "sniff" : "active", p->slots, p->mode_status,
+                           (unsigned long)p->gaps, (unsigned long)p->gaps_20,
+                           (unsigned long)p->gaps_50, (unsigned long)p->gaps_100,
+                           (unsigned long)p->gap_max);
+            p->gaps = p->gaps_20 = p->gaps_50 = p->gaps_100 = p->gap_max = 0;
+        }
     }
     unsigned seen = s_note_head > BTPAD_NOTES ? s_note_head - BTPAD_NOTES : 0;
     notes_print(&seen);
@@ -1596,6 +1764,9 @@ int tang_btpad_cmd(int argc, char **argv)
     if (strcmp(op, "status") == 0) {
         cmd_status();
         return 0;
+    }
+    if (strcmp(op, "sniff") == 0) {
+        return cmd_sniff(argc, argv);
     }
     if (strcmp(op, "watch") == 0) {
         const int secs = argc >= 3 ? atoi(argv[2]) : 20;

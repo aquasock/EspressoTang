@@ -14,8 +14,8 @@ target_sources(app PRIVATE ${SOURCES})
 set_source_files_properties(src/main.c src/crash.c PROPERTIES
     COMPILE_DEFINITIONS "FIRMWARE_VERSION=\"$ENV{FIRMWARE_VERSION}\"")
 # src/crash.c, and bluetooth/tang_ble.c for the next three, and
-# src/wifi.c.
-foreach(name exception_entry platform_reset bt_id_add bt_id_del bt_le_auto_conn
+# bluetooth/tang_btpad.c and src/wifi.c.
+foreach(name exception_entry platform_reset bt_id_add bt_id_del bt_le_auto_conn bt_recv
         wl80211_supplicant_set_sta_key_internal)
     sdk_add_link_options(-Wl,--wrap=${name})
 endforeach()

@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 
+#include "air.h"
 #include "bluetooth.h"
 #include "conn.h"
 
@@ -44,6 +45,12 @@ void tang_btpad_radio_up(void);
  * the HID channels a link is waiting for.  tang_btpad_busy() says whether it
  * should be called again soon (a link is waiting) rather than on a signal. */
 void tang_btpad_work(void);
+
+/* Wi-Fi is on the air beside the pads: put their links in sniff mode. */
+void tang_btpad_quiet(bool quiet);
+
+/* For air.c: what the pads are doing. */
+struct air_links tang_btpad_links(void);
 bool tang_btpad_busy(void);
 
 /* The shell commands. */

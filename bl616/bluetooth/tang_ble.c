@@ -1972,8 +1972,28 @@ void tang_ble_quiet(bool quiet)
         return;
     }
     s_quiet = quiet;
+#if defined(CONFIG_BT_BREDR)
+    tang_btpad_quiet(quiet);
+#endif
     ble_auto_stop();                       /* and start it again, the other way */
     ble_auto_resume();
+}
+
+bool tang_ble_is_up(void)
+{
+    return ble_up();
+}
+
+struct air_links tang_ble_links(void)
+{
+    struct air_links links = { 0 };
+    for (int i = 0; i < HID_SLOTS; i++) {
+        const hid_state_t state = s_hid[i].state;
+        links.running |= state == HID_READY;
+        links.starting |= state == HID_CONNECTING || state == HID_SECURING || state == HID_DISCOVERING;
+        links.away |= state == HID_WAITING;
+    }
+    return links;
 }
 
 static void ble_reconnect_update(void)
