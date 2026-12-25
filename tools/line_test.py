@@ -18,7 +18,7 @@ import pyte
 
 import one_wire
 
-COLS, ROWS = 91, 36
+COLS, ROWS = 90, 35
 LEFT, RIGHT, HOME, END = b"\x1b[D", b"\x1b[C", b"\x01", b"\x05"
 ABOVE = "above"
 

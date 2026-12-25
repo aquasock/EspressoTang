@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use libc::{
     accept, address, bind, close, getpid, listen, mkdir, network_error, open, own_address, println, read, rename, seek,
-    set_nonblocking, setpgid, sleep_ms, sockaddr_in, socket, sync, unlink, uptime_ms, write, O_APPEND, O_CREATE,
+    set_nonblocking, setpgid, sleep_ms, sockaddr_in, socket, sync, unlink, uptime_ms, winsize, write, Winsize, O_APPEND, O_CREATE,
     O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, SEEK_END, FIONBIO, ioctl,
 };
 use ssh::{keys, keys::HostKey, Connection, RENEW_BYTES};
@@ -34,8 +34,6 @@ const FILE_MOST: usize = 64 * 1024;
 const CONNECTIONS: usize = 4;
 const SLOW_MS: usize = 5_000;
 const WAITING: i32 = 8;
-/// The console's lines and columns, which its programs keep to.
-const SIZE: (u32, u32) = (91, 36);
 /// Typed in a millisecond, as over USB.
 const TYPED: usize = 64;
 const EAGAIN: isize = -11;
@@ -195,9 +193,14 @@ impl Peer {
             }
             ioctl(fd as i32, FIONBIO, 1);
             self.console = Some(fd as i32);
-            if let Some((columns, rows)) = self.ssh.size().filter(|&size| size != SIZE) {
+            // The console's own, which its programs keep to.
+            let own = match winsize(1) {
+                Winsize::Known(columns, rows) => Some((columns as u32, rows as u32)),
+                _ => None,
+            };
+            if let (Some((own_columns, own_rows)), Some((columns, rows)), true) = (own, self.ssh.size(), self.ssh.size() != own) {
                 self.notice = format!("[The console is {} columns by {} lines, this window {columns} by {rows}. \
-                    Long lines look wrong in another width.]\r\n", SIZE.0, SIZE.1);
+                    Long lines look wrong in another width.]\r\n", own_columns, own_rows);
             }
         }
         let Some(fd) = self.console else { return false };

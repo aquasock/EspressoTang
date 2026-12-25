@@ -5,8 +5,8 @@
 //! the cursor's movements, erasing, and colours. There are no scroll regions,
 //! no inserting and deleting, and no history.
 
-pub const COLS: usize = 91;
-pub const ROWS: usize = 36;
+pub const COLS: usize = 90;
+pub const ROWS: usize = 35;
 
 const FG: u8 = 7;
 const BG: u8 = 0;

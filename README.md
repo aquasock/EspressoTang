@@ -139,7 +139,7 @@ with what `ssh` shows the first time. Without a key in the file it does not star
 What it gives is the board's one console, the same as the screen's and USB's, so a
 program that was running is still there, and goes on if the connection breaks. There is
 one user at a time: a new login ends the one before. `exit` ends the connection. The
-console stays 91 columns by 36 lines whatever the window's size, and what is shown over
+console stays 90 columns by 35 lines whatever the window's size, and what is shown over
 SSH is what others see on the screen. There is no `scp`, no `sftp`, no forwarding and no
 `ssh board COMMAND`. Only plain `ssh-ed25519` keys count, without options before them. The
 client must know strict key exchange, which OpenSSH has since 9.6; `ssh-keyscan` does not
@@ -159,8 +159,8 @@ console for one more user: reading it gives what the console shows, from a littl
 before, and what is written to it is typed, except Ctrl-\. A second reader takes the
 first one's place, and the shell's exit ends the reading.
 
-The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
-the Lumen font at twice its size, with colours and no history. A crash's last words
+The screen shows what the USB console does: 90 columns by 35 lines at 1280x720, in
+the Lumen font at twice its size, with a margin of 10 pixels, colours and no history. A crash's last words
 stay on it. Programs are told its size, so a USB terminal of another width shows
 long lines being edited wrongly.
 

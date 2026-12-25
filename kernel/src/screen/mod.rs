@@ -1,5 +1,6 @@
 //! The console on HDMI: what the UART's console says, in Lumen at twice its
-//! size, 91 columns by 36 lines at 1280x720.
+//! size, 90 columns by 35 lines at 1280x720, with 10 pixels left free on every
+//! side for displays that cut the edges off.
 //!
 //! Writing only changes the terminal's grid. A task draws what differs into the
 //! page that is not shown and has the FPGA change pages between frames.

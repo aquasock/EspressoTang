@@ -20,7 +20,7 @@ import pyte
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 CARGO = os.path.expanduser("~/.cargo/bin/cargo")
-COLS, ROWS = 91, 36
+COLS, ROWS = 90, 35
 NAMES = ["black", "red", "green", "brown", "blue", "magenta", "cyan", "white"]
 MUTANTS = [
     ("term.rs", "self.wrap = true;", "self.go(0, y); self.line_feed();"),
@@ -164,7 +164,7 @@ def set_cases():
         ("CR LF after a full line", (full + "\r\ny").encode(), [full, "y"], (1, 1)),
         ("the shell's redraw of a wrapped line",
          (prompt + "a" * 90 + "\x1b[1A\r" + prompt + "a" * 89 + "\x1b[K").encode(),
-         ["host:~$ " + "a" * 83, "a" * 6], (6, 1)),
+         ["host:~$ " + "a" * (COLS - 8), "a" * (97 - COLS)], (97 - COLS, 1)),
         ("CSI s and u", b"ab\x1b[sxyz\x1b[u_", ["ab_yz"], (3, 0)),
         ("bad UTF-8", b"a\xffb\xc3(c\xe2\x94d\xc0\xafe\xf0\x9f\x98\x80f",
          ["a\ufffdb\ufffd(c\ufffdd\ufffde\ufffdf"], (12, 0)),
