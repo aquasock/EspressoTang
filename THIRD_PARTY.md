@@ -48,6 +48,9 @@ Used unmodified, from crates.io, at the versions in `Cargo.lock`:
 - `linked_list_allocator`, Copyright (c) 2016 Philipp Oppermann, Apache-2.0 or
   MIT
 - `portable-atomic` and `portable-atomic-util`, Apache-2.0 or MIT
+- `sha2`, SHA-256, by the RustCrypto Developers, and what it uses: `digest`,
+  `block-buffer`, `crypto-common` and `cpufeatures`, Apache-2.0 or MIT; `typenum`,
+  the same; `generic-array`, MIT
 
 ## The FPGA core, from TinyVCMI (GPL-3.0-only)
 

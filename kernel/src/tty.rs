@@ -119,13 +119,24 @@ impl Tty {
 
 /// Take what the UART has received. The timer calls this every millisecond.
 pub fn poll() {
+    receive(link::read_byte);
+    link::tell_taken();
+}
+
+/// From /dev/share. Nobody far away can stop the system: the boot ROM has no
+/// network.
+pub fn typed(bytes: &[u8]) {
+    let mut bytes = bytes.iter().copied().filter(|&b| b != CTRL_BACKSLASH);
+    receive(|| bytes.next());
+}
+
+fn receive(mut next: impl FnMut() -> Option<u8>) {
     let mut signal = None;
     let group = {
         let mut tty = TTY.lock();
-        while let Some(byte) = link::read_byte() {
+        while let Some(byte) = next() {
             signal = tty.receive(byte).or(signal);
         }
-        link::tell_taken();
         if !tty.input.is_empty() || tty.end_of_file {
             tty.waiters.drain(..).for_each(scheduler::unblock_task);
         }

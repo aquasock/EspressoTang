@@ -178,6 +178,15 @@ pub trait Inode: Send + Sync {
         Err(KError::InvalidArgument)
     }
 
+    fn listen(&self, _waiting: usize) -> KResult<()> {
+        Err(KError::InvalidArgument)
+    }
+
+    /// The connection, and the address and port it is from.
+    fn accept(&self) -> KResult<(Arc<dyn Inode>, [u8; 4], u16)> {
+        Err(KError::InvalidArgument)
+    }
+
     fn readdir(&self, _index: usize) -> KResult<Option<DirEntry>> {
         Err(KError::NotADirectory)
     }

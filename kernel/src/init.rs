@@ -6,7 +6,7 @@ use crate::fs::{exec, fat32::Fat32, procfs::ProcFs, ramfs::RamFs};
 use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::{self, FileSystem, OpenFlags};
-use crate::{sd, starts, tty};
+use crate::{sd, share, starts, tty};
 
 include!(concat!(env!("OUT_DIR"), "/programs.rs"));
 
@@ -122,6 +122,7 @@ pub fn run(_: usize) {
         match shell {
             Ok(pid) => {
                 let code = wait_for(pid);
+                share::exited();
                 println!("init: the shell ended with {code}; starting another");
                 tty::set_foreground(0);
             }

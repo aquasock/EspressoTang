@@ -15,7 +15,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::arch::{sync::Mutex, timer::uptime_ms};
 use crate::prelude::*;
 use crate::vfs::devfs::Device;
-use crate::{console, input, net, scheduler};
+use crate::{console, input, net, random, scheduler};
 use crate::scheduler::process;
 use frame::{Decoder, Event, DATA_MAX, WIRE};
 use parts::Joiner;
@@ -169,7 +169,9 @@ impl Link {
                 }
             }
             (NETWORK, &[up, a, b, c, d, e, f, _signal, ref seed @ ..]) if seed.len() == 8 => {
-                net::state(up != 0, &[a, b, c, d, e, f], seed.try_into().unwrap());
+                let seed = seed.try_into().unwrap();
+                random::seed(seed);
+                net::state(up != 0, &[a, b, c, d, e, f], seed);
             }
             (OUTPUT, [number, text @ ..]) if command.running && *number == command.number => {
                 if command.output.len() < OUTPUT_MAX {

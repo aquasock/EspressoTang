@@ -88,6 +88,9 @@ struct Net {
     servers: Vec<IpAddress>,
     /// Closed connections, and until when each may linger.
     closing: Vec<(SocketHandle, u64)>,
+    /// Ports that programs listen on, each with the sockets that wait there for
+    /// a connection, or have one that has not been accepted yet.
+    listening: Vec<(u16, Vec<SocketHandle>)>,
     next_port: u16,
 }
 
@@ -127,7 +130,7 @@ pub fn state(up: bool, mac: &[u8; 6], seed: [u8; 8]) {
     let changed = {
         let mut inbox = INBOX.lock();
         // The time is mixed in, so the BL616 alone does not choose the numbers.
-        // They hide the start of connections; they are no secret keys.
+        // They hide the start of connections; keys are made from /dev/random.
         inbox.seed = inbox.seed.rotate_left(13) ^ u64::from_le_bytes(seed) ^ crate::arch::mtime();
         let changed = inbox.up != up || inbox.known && inbox.mac != *mac;
         inbox.up = up;
@@ -185,6 +188,7 @@ impl Net {
             router: None,
             servers: Vec::new(),
             closing: Vec::new(),
+            listening: Vec::new(),
             next_port: (seed >> 32) as u16,
         }
     }
@@ -248,7 +252,16 @@ impl Net {
             }
             None => {}
         }
-        let Self { sockets, closing, .. } = self;
+        let Self { sockets, closing, listening, .. } = self;
+        // Connections that were given up before a program took them.
+        for (port, waiting) in listening {
+            for &handle in waiting.iter() {
+                let socket = sockets.get_mut::<tcp::Socket>(handle);
+                if socket.state() == tcp::State::Closed {
+                    let _ = socket.listen(*port);
+                }
+            }
+        }
         closing.retain(|&(handle, until)| {
             let state = sockets.get::<tcp::Socket>(handle).state();
             let over = matches!(state, tcp::State::Closed | tcp::State::TimeWait) || uptime_ms() > until;

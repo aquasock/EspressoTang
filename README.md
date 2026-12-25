@@ -119,13 +119,21 @@ joined with a password is not used if it no longer asks for one.
 
 `ping HOST` tests the way to another machine, by name or address, and `nc HOST PORT`
 opens a TCP connection. Programs have EspressoWatch's sockets, for TCP, UDP and ICMP
-over IPv4; they can connect but not yet listen. `/dev/net` has the address. The board
-answers pings itself, and has no other service. TCP was measured at 94 to 314 KB/s to
-the board, 284 the median, and 243 to 372 KB/s from it.
+over IPv4, and can connect and listen; `echod PORT` sends back what it gets, for
+testing. `/dev/net` has the address. The board answers pings itself, and has no other
+service. TCP was measured at 94 to 314 KB/s to the board, 284 the median, and 243 to
+372 KB/s from it.
 
 The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
 twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
 until `bt radio on`, so a bad firmware can still be replaced over USB.
+
+`/dev/random` gives random bytes for keys, made with SHA-256 from the BL616's hardware
+generator. That sends its bytes only in Wi-Fi mode, so a read waits for the first ten
+seconds or so there, and for ever with Bluetooth; Ctrl-C ends it. `/dev/share` is the
+console for one more user: reading it gives what the console shows, from a little
+before, and what is written to it is typed, except Ctrl-\. A second reader takes the
+first one's place, and the shell's exit ends the reading.
 
 The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
 the Lumen font at twice its size, with colours and no history. A crash's last words
@@ -149,7 +157,9 @@ prompt over lines that wrap; both need pyte (`pip install pyte`). `tests/link/ru
 compares the kernel's, the BL616's and `tools/bl616.py`'s sides of the link on the PC,
 and `tests/bluetooth/run.py` tests the keyboard's keys, the BL616's storage, with power
 cuts, and which radio starts. The first also tests Ethernet frames cut into messages,
-and that the BL616 never sends more than the FPGA's buffer holds.
+and that the BL616 never sends more than the FPGA's buffer holds. `tools/share_test.py`
+tests `/dev/share` and `/dev/random` on the board, `tests/share/run.py` the code under
+them on the PC, and `tools/listen_test.py`, in Wi-Fi mode, takes connections from the PC.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

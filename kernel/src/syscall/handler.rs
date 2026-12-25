@@ -65,8 +65,11 @@ pub fn dispatch(
         Syscall::Bind => ret_unit(sys_address(args).and_then(|(inode, _, port)| inode.bind(port))),
         Syscall::Connect => ret_unit(sys_address(args).and_then(|(inode, ip, port)| inode.connect(ip, port))),
         Syscall::Resolve => sys_resolve(args),
-        // Nothing listens, and there are no OTA slots here.
-        Syscall::Listen | Syscall::Accept | Syscall::OtaState => KError::NotSupported.as_errno(),
+        Syscall::Listen => ret_unit(crate::vfs::get_inode(arg(args, 0) as Fd)
+            .and_then(|inode| inode.listen(arg(args, 1)))),
+        Syscall::Accept => sys_accept(args),
+        // There are no OTA slots here.
+        Syscall::OtaState => KError::NotSupported.as_errno(),
     }
 }
 
@@ -1129,6 +1132,19 @@ fn sys_address(args: &[usize]) -> KResult<(Arc<dyn crate::vfs::Inode>, [u8; 4], 
         [2, 0, p0, p1, a, b, c, d, ..] => Ok((inode, [a, b, c, d], u16::from_be_bytes([p0, p1]))),
         _ => Err(KError::InvalidArgument),
     }
+}
+
+fn sys_accept(args: &[usize]) -> isize {
+    let result = (|| {
+        let out = unsafe { user_slice_mut(arg(args, 1), 16) }?;
+        let (inode, ip, port) = crate::vfs::get_inode(arg(args, 0) as Fd)?.accept()?;
+        out.fill(0);
+        out[0] = 2;
+        out[2..4].copy_from_slice(&port.to_be_bytes());
+        out[4..8].copy_from_slice(&ip);
+        crate::vfs::insert_open_file(crate::vfs::OpenFile::new(inode, OpenFlags(3))?)
+    })();
+    ret_usize(result.map(|fd| fd as usize))
 }
 
 fn sys_resolve(args: &[usize]) -> isize {

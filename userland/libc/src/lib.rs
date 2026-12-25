@@ -646,7 +646,11 @@ pub fn listen(fd: i32, backlog: i32) -> isize {
 
 pub fn accept(fd: i32, addr: &mut sockaddr_in) -> isize {
     let mut len = core::mem::size_of::<sockaddr_in>();
-    unsafe { syscall(21, fd as usize, addr as *mut sockaddr_in as usize, &mut len as *mut usize as usize, 0, 0, 0) }
+    let peer = unsafe { syscall(21, fd as usize, addr as *mut sockaddr_in as usize, &mut len as *mut usize as usize, 0, 0, 0) };
+    if peer >= 0 {
+        mark_socket(peer as i32);
+    }
+    peer
 }
 
 pub fn connect(fd: i32, addr: &sockaddr_in) -> isize {

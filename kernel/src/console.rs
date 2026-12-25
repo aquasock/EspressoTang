@@ -3,7 +3,7 @@
 
 use core::fmt::{self, Write};
 
-use crate::{arch::interrupts, link, screen};
+use crate::{arch::interrupts, link, screen, share};
 
 const DATA: *mut u32 = 0xE800_0000 as *mut u32;
 const STATUS: *mut u32 = 0xE800_0004 as *mut u32;
@@ -42,6 +42,7 @@ pub fn write_bytes(bytes: &[u8]) {
     interrupts::critical_section(|| {
         link::write(bytes);
         screen::write(bytes);
+        share::shown(bytes);
     });
 }
 
