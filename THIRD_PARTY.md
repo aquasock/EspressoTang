@@ -42,6 +42,9 @@ Upstream: https://github.com/JorgeGBeltre/EspressoOS
 
 Used unmodified, from crates.io, at the versions in `Cargo.lock`:
 
+- `smoltcp`, the TCP/IP stack, Copyright (C) whitequark@whitequark.org, 0BSD, and
+  what it uses: `managed`, 0BSD; `heapless`, `hash32`, `stable_deref_trait`,
+  `bitflags` and `cfg-if`, Apache-2.0 or MIT; `byteorder`, MIT or Unlicense
 - `linked_list_allocator`, Copyright (c) 2016 Philipp Oppermann, Apache-2.0 or
   MIT
 - `portable-atomic` and `portable-atomic-util`, Apache-2.0 or MIT
@@ -186,14 +189,22 @@ EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.
   `port.h` there is this project's own. `src/crash.c` follows its `tang_crash.c`.
 - `FreeRTOSConfig.h` is from an example in Bouffalo's SDK. It is Copyright (C) 2019
   Amazon.com, Inc. or its affiliates, under the MIT License, in the file.
+- `wifi/port.c` is made from `wl80211_platform.c` and `lwip.c` of Bouffalo's SDK,
+  Copyright (c) Bouffalo Lab, Apache-2.0. The search beside Wi-Fi in
+  `bluetooth/tang_ble.c`, `__wrap_bt_le_auto_conn()`, is from the SDK's Bluetooth
+  host, below.
+- `mbedtls_sample_config.h` is from an example in the SDK, Copyright The Mbed TLS
+  Contributors, Apache-2.0.
 
 The image is built with [Bouffalo's SDK](https://github.com/bouffalolab/bouffalo_sdk)
 2.3.36, which is not copied here: Bouffalo's drivers (Apache-2.0), CherryUSB,
 Copyright (c) 2022 sakumisu (Apache-2.0), the FreeRTOS kernel (MIT), and a
 Bluetooth host derived from the Zephyr Project's, Copyright (c) Intel Corporation,
-Nordic Semiconductor ASA and others (Apache-2.0).
+Nordic Semiconductor ASA and others (Apache-2.0). For Wi-Fi's passwords and keys it
+has parts of wpa_supplicant, Copyright (c) Jouni Malinen and others, used under its
+BSD licence, and Mbed TLS (Apache-2.0).
 
-Some of the SDK's libraries, the Bluetooth controller among them, come only in
+Some of the SDK's libraries, the Bluetooth controller and most of Wi-Fi among them, come only in
 compiled form. `bl616/LICENSE-EXCEPTION` names them, and permits linking this
 project's GPL code in `bl616/` with them. It covers nothing outside `bl616/`.
 

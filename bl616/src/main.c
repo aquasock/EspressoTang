@@ -2,8 +2,10 @@
 // EspressoTang's firmware for the Tang Console's BL616. It gives EspressoOS
 // what the FPGA cannot do, the radio, and gives a PC the console over USB.
 #include <stdio.h>
+#include <string.h>
 
 #include "FreeRTOS.h"
+#include "queue.h"
 #include "semphr.h"
 #include "task.h"
 #include "bflb_gpio.h"
@@ -13,6 +15,7 @@
 
 #include "bridge.h"
 #include "command.h"
+#include "flow.h"
 #include "frame.h"
 #include "input.h"
 #include "uart.h"
@@ -31,30 +34,66 @@ void to_usb(const void *data, size_t len)
         usb_write(data, len);
 }
 
-// EspressoOS empties the FPGA's 512-byte buffer every 10 ms. With at most
-// PACE_BURST bytes at once and PACE_RATE more each millisecond it never fills.
-// The boot ROM and a loader read all the time and need no pacing.
-#define PACE_BURST 264
-#define PACE_RATE 20
+static flow_t s_flow; // in a critical section
 
-void to_fpga(const void *data, size_t len)
+void fpga_taken(uint32_t count)
 {
-    static uint64_t since;
-    static size_t level;
+    taskENTER_CRITICAL();
+    flow_taken(&s_flow, count, bflb_mtimer_get_time_ms());
+    taskEXIT_CRITICAL();
+}
+
+static void write_fpga(uint8_t type, const void *data, size_t len)
+{
     xSemaphoreTake(s_uart_lock, portMAX_DELAY);
-    while (bridge.linked) {
-        const uint64_t now = bflb_mtimer_get_time_ms();
-        const uint64_t gone = (now - since) * PACE_RATE;
-        level = gone < level ? level - gone : 0;
-        since = now;
-        if (level == 0 || level + len <= PACE_BURST) {
-            level += len;
+    // The boot ROM and a loader read all the time.
+    while (bridge.linked && type != MSG_HELLO) {
+        taskENTER_CRITICAL();
+        const bool now = flow_send(&s_flow, len, bflb_mtimer_get_time_ms());
+        taskEXIT_CRITICAL();
+        if (now)
             break;
-        }
         vTaskDelay(1);
     }
     uart_write(data, len);
+    if (type == MSG_HELLO) {
+        taskENTER_CRITICAL();
+        flow_start(&s_flow);
+        taskEXIT_CRITICAL();
+    }
     xSemaphoreGive(s_uart_lock);
+}
+
+// The task that reads the UART must not wait for room, since it is the one that
+// hears of it. Another sends what it has to say.
+typedef struct {
+    uint8_t type;
+    uint16_t len;
+    uint8_t wire[FRAME_WIRE(LINK_DATA_MAX)];
+} reply_t;
+static QueueHandle_t s_replies;
+static TaskHandle_t s_reader;
+
+static void replies(void *arg)
+{
+    static reply_t reply;
+    (void)arg;
+    for (;;)
+        if (xQueueReceive(s_replies, &reply, portMAX_DELAY) == pdTRUE)
+            write_fpga(reply.type, reply.wire, reply.len);
+}
+
+void to_fpga(uint8_t type, const void *data, size_t len)
+{
+    if (xTaskGetCurrentTaskHandle() != s_reader) {
+        write_fpga(type, data, len);
+        return;
+    }
+    static reply_t reply;
+    reply.type = type;
+    reply.len = len;
+    memcpy(reply.wire, data, len);
+    xQueueSend(s_replies, &reply, 0);
 }
 
 size_t status_text(char *out, size_t max)
@@ -106,7 +145,9 @@ int main(void)
     s_uart_lock = xSemaphoreCreateMutex();
     uart_start();
     usb_start();
-    xTaskCreate(from_fpga, "from fpga", 1024, NULL, 20, NULL);
+    s_replies = xQueueCreate(8, sizeof(reply_t));
+    xTaskCreate(replies, "replies", 512, NULL, 19, NULL);
+    xTaskCreate(from_fpga, "from fpga", 1536, NULL, 20, &s_reader);
     xTaskCreate(from_usb, "from usb", 1536, NULL, 10, NULL);
     input_start();
     command_start(); // and then the radio

@@ -298,11 +298,7 @@ pub fn open(path: &str, flags: OpenFlags) -> KResult<Fd> {
         return Err(KError::IsADirectory);
     }
 
-    let open = OpenFile::new(inode, flags)?;
-    let pid = crate::scheduler::process::get_current_pid().unwrap_or(0);
-    let mut tables = PROCESS_FD_TABLES.lock();
-    let table = table_of(&mut tables, pid)?;
-    table.insert(open)
+    insert_open_file(OpenFile::new(inode, flags)?)
 }
 
 pub fn close(fd: Fd) -> KResult<()> {
@@ -571,6 +567,12 @@ pub fn mount(path: &str, fs: Arc<dyn FileSystem>) -> KResult<()> {
 /// Store what every file system still has only in memory.
 pub fn sync() -> KResult<()> {
     mount::file_systems().iter().try_for_each(|fs| fs.sync())
+}
+
+pub fn insert_open_file(open: OpenFile) -> KResult<Fd> {
+    let pid = crate::scheduler::process::get_current_pid().unwrap_or(0);
+    let mut tables = PROCESS_FD_TABLES.lock();
+    table_of(&mut tables, pid)?.insert(open)
 }
 
 pub fn create_pipe() -> KResult<(Fd, Fd)> {

@@ -126,6 +126,10 @@ pub enum Syscall {
 
     /// Stores what is still only in memory.
     Sync = 52,
+
+    /// The IPv4 address of a host's name: name, its length, where to put four
+    /// bytes.
+    Resolve = 53,
 }
 
 impl Syscall {
@@ -184,6 +188,7 @@ impl Syscall {
             50 => Syscall::Sleep,
             51 => Syscall::Heap,
             52 => Syscall::Sync,
+            53 => Syscall::Resolve,
             _ => return None,
         };
         Some(sc)

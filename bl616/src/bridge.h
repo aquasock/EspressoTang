@@ -11,18 +11,22 @@
 
 // Provided by the rest of the firmware, or the test.
 void to_usb(const void *data, size_t len);
-void to_fpga(const void *data, size_t len); // whole; not mixed with another call's
+// Whole; not mixed with another call's. `type` is the message's, 0 for text.
+void to_fpga(uint8_t type, const void *data, size_t len);
 size_t status_text(char *out, size_t max);
 
 typedef struct {
     bool linked;        // EspressoOS is speaking in messages
+    uint32_t starts;    // how often it has asked to
     uint32_t bad;       // messages that arrived damaged
 } bridge_state_t;
 
 extern volatile bridge_state_t bridge;
 
-// Provided by command.c, or the test.
+// Provided by command.c, wifi.c and main.c, or the test.
 void command_message(const uint8_t *data, size_t len);
+void wifi_part(const uint8_t *data, size_t len);
+void fpga_taken(uint32_t count);
 
 // A message to EspressoOS, of at most LINK_DATA_MAX bytes; dropped if it does
 // not speak in messages.

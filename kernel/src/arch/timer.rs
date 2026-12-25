@@ -6,10 +6,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use super::{mtime, sync::Mutex, MTIME_HZ, PLMT};
 
 pub const TICK_HZ: u32 = 100;
-const PERIOD: u64 = MTIME_HZ / TICK_HZ as u64;
+/// How often the UART is looked at: what the BL616 sends waits for that.
+const POLL_HZ: u32 = 1000;
+const PERIOD: u64 = MTIME_HZ / POLL_HZ as u64;
+const POLLS_PER_TICK: usize = (POLL_HZ / TICK_HZ) as usize;
 const MTIE: usize = 1 << 7;
 
 static NEXT: Mutex<u64> = Mutex::new(0);
+static POLLS: AtomicUsize = AtomicUsize::new(0);
 static TICKS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn ticks() -> usize {
@@ -63,6 +67,9 @@ pub(super) fn interrupt() {
         set_compare(*next);
     }
     // One hart, interrupts masked: a load and a store are enough.
+    let polls = POLLS.load(Ordering::Relaxed) + passed;
+    let passed = polls / POLLS_PER_TICK;
+    POLLS.store(polls % POLLS_PER_TICK, Ordering::Relaxed);
     TICKS.store(ticks() + passed, Ordering::Relaxed);
     if passed != 0 {
         crate::scheduler::tick(passed as u32);

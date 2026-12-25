@@ -6,7 +6,8 @@ Console 138K.
 **Status: the board starts by itself, the core from its flash and the kernel from
 the SD card. `sh` and some forty small programs run on the AE350, with the
 console on HDMI and over USB. The card's FAT32 volume is at `/sd`, and `/root` and
-`/etc` are kept on it. Bluetooth keyboards, mice and gamepads work.**
+`/etc` are kept on it. Bluetooth keyboards, mice and gamepads work, and so does
+Wi-Fi.**
 
 ## The design
 
@@ -23,7 +24,8 @@ TinyDesk Shell rather than running beside them.
 - **The BL616 is a peripheral**, the board's radio. Its firmware, `bl616/`,
   leaves the SD card to the FPGA, passes the console to a PC, brings Bluetooth
   keyboards, mice and gamepads, answers EspressoOS as `/dev/bl616` and replaces
-  itself over USB. Wi-Fi is next.
+  itself over USB. For Wi-Fi it is a modem: it joins the network and passes
+  Ethernet frames on. TCP/IP is EspressoOS's, and nothing on the BL616 listens.
 
 Loading another core, such as TinyNES, replaces the whole FPGA and so ends
 EspressoOS until its own core is loaded again.
@@ -43,8 +45,8 @@ The kernel source is
 
 It is done, and so are an SD card controller in the FPGA and the card's FAT32
 volume, with files and settings on it, starting without a PC, and the console on
-HDMI, and the BL616's firmware with Bluetooth. Next, in order: Wi-Fi through the
-BL616; then the I2C controller and clock.
+HDMI, and the BL616's firmware with Bluetooth and Wi-Fi. Next: Bluetooth and Wi-Fi
+measured together; then the I2C controller and clock.
 
 ## Building and running
 
@@ -102,9 +104,24 @@ mode. The keyboard types into the console, with a US layout. `/dev/mouse` and
 `/dev/gamepad` give the mouse and the pads to programs, and `inputs` shows them
 live. The pairings are in the BL616's own flash, which updates leave alone.
 
-The BL616 starts its console and updater before the radio. If the radio has failed
-to start twice in a row, it stays off at power-up until `bt radio on`, so a bad
-firmware can still be replaced over USB.
+`wifi scan` lists the Wi-Fi networks in range, and `wifi join NAME` asks for the
+password, joins and gets an address. From then on the board joins that network by
+itself, some ten seconds after power-up. `wifi` shows how it is, `wifi off` and
+`wifi on` leave and join it, and `wifi forget` removes it. Until one is joined Wi-Fi
+is never started. `wifi country CC` says whose radio rules to keep to; it is US
+unless set. The BL616 has 2.4 GHz only. The network's password is in the BL616's
+flash as it is, not encrypted: whoever has the board can read it. A network that was
+joined with a password is not used if it no longer asks for one.
+
+`ping HOST` tests the way to another machine, by name or address, and `nc HOST PORT`
+opens a TCP connection. Programs have EspressoWatch's sockets, for TCP, UDP and ICMP
+over IPv4; they can connect but not yet listen. `/dev/net` has the address. The board
+answers pings itself, and has no other service. TCP was measured at 260 to 310 KB/s to
+the board and 115 to 330 KB/s from it.
+
+The BL616 starts its console and updater before either radio. If Bluetooth has failed
+to start twice in a row, it stays off at power-up until `bt radio on`, and Wi-Fi the
+same until `wifi on`, so a bad firmware can still be replaced over USB.
 
 The screen shows what the USB console does: 91 columns by 36 lines at 1280x720, in
 the Lumen font at twice its size, with colours and no history. A crash's last words
@@ -128,7 +145,9 @@ compares the HDMI transmitter with the one it came from.
 `tools/line_test.py` types at the board's prompt over lines that wrap; both need
 pyte (`pip install pyte`). `tests/link/run.py` compares the kernel's, the BL616's
 and `tools/bl616.py`'s sides of the link on the PC, and `tests/bluetooth/run.py`
-tests the keyboard's keys and the BL616's storage, with power cuts.
+tests the keyboard's keys and the BL616's storage, with power cuts. The first also
+tests Ethernet frames cut into messages, and that the BL616 never sends more than the
+FPGA's buffer holds.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

@@ -37,6 +37,10 @@ bool tang_ble_mouse(tang_mouse_t *out);
  * work runs on a background task.  Called once, after the boot script. */
 void tang_ble_boot(void);
 
+/* Whether Wi-Fi is joined: the search for paired devices that are away then
+ * takes less of the air.  From a task. */
+void tang_ble_quiet(bool quiet);
+
 /* "off", "starting", "up" or "failed". */
 const char *tang_ble_radio_text(void);
 

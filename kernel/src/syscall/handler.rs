@@ -61,9 +61,12 @@ pub fn dispatch(
         Syscall::Umask => sys_umask(args),
         Syscall::Sleep => sys_sleep(args),
         Syscall::Heap => sys_heap(args),
-        // No network and no OTA slots here yet.
-        Syscall::Socket | Syscall::Bind | Syscall::Listen | Syscall::Accept
-        | Syscall::Connect | Syscall::OtaState => KError::NotSupported.as_errno(),
+        Syscall::Socket => sys_socket(args),
+        Syscall::Bind => ret_unit(sys_address(args).and_then(|(inode, _, port)| inode.bind(port))),
+        Syscall::Connect => ret_unit(sys_address(args).and_then(|(inode, ip, port)| inode.connect(ip, port))),
+        Syscall::Resolve => sys_resolve(args),
+        // Nothing listens, and there are no OTA slots here.
+        Syscall::Listen | Syscall::Accept | Syscall::OtaState => KError::NotSupported.as_errno(),
     }
 }
 
@@ -1098,4 +1101,44 @@ fn sys_priority(args: &[usize]) -> isize {
 fn sys_umask(args: &[usize]) -> isize {
     let mask = (arg(args, 0) & 0o0777) as u16;
     crate::scheduler::process::set_caller_umask(mask) as isize
+}
+
+/// EspressoWatch's: IPv4 only; a stream is TCP, datagrams are UDP, and raw is
+/// ICMP.
+fn sys_socket(args: &[usize]) -> isize {
+    use crate::net::socket::{Kind, Socket};
+    let kind = match (arg(args, 0), arg(args, 1), arg(args, 2)) {
+        (2, 1, _) => Kind::Tcp,
+        (2, 3, _) | (2, 2, 1) => Kind::Icmp,
+        (2, 2, _) => Kind::Udp,
+        _ => return KError::NotSupported.as_errno(),
+    };
+    let file = Socket::open(kind)
+        .and_then(|socket| crate::vfs::OpenFile::new(unsize!(socket => dyn crate::vfs::Inode), OpenFlags(3)));
+    match file.and_then(crate::vfs::insert_open_file) {
+        Ok(fd) => fd as isize,
+        Err(e) => e.as_errno(),
+    }
+}
+
+/// The file, and a `sockaddr_in`'s address and port.
+fn sys_address(args: &[usize]) -> KResult<(Arc<dyn crate::vfs::Inode>, [u8; 4], u16)> {
+    let inode = crate::vfs::get_inode(arg(args, 0) as Fd)?;
+    let address = unsafe { user_slice(arg(args, 1), arg(args, 2)) }?;
+    match *address {
+        [2, 0, p0, p1, a, b, c, d, ..] => Ok((inode, [a, b, c, d], u16::from_be_bytes([p0, p1]))),
+        _ => Err(KError::InvalidArgument),
+    }
+}
+
+fn sys_resolve(args: &[usize]) -> isize {
+    let name = match unsafe { user_str(arg(args, 0), arg(args, 1)) } {
+        Ok(name) => name,
+        Err(e) => return e.as_errno(),
+    };
+    let out = match unsafe { user_slice_mut(arg(args, 2), 4) } {
+        Ok(out) => out,
+        Err(e) => return e.as_errno(),
+    };
+    ret_unit(crate::net::resolve(name).map(|address| out.copy_from_slice(&address)))
 }

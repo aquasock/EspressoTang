@@ -9,14 +9,17 @@
 #include <stdint.h>
 
 #define STORE_BASE 0x3F0000u
-#define STORE_LOG 0x3FE000u     // starts of the radio
+#define STORE_WIFI_LOG 0x3FD000u // starts of Wi-Fi
+#define STORE_LOG 0x3FE000u     // starts of Bluetooth
 #define STORE_CRASH 0x3FF000u
 
 typedef enum {
     STORE_LE_PAIRINGS,
     STORE_PADS,
     STORE_RADIO_OFF,            // one byte: the radio stays off at power-up
-    STORE_KINDS,
+    STORE_COUNTRY,              // two letters: which Wi-Fi channels there are
+    STORE_NETWORK,              // the Wi-Fi network and its password
+    STORE_KINDS,                // at most 6 fit before STORE_WIFI_LOG
 } store_kind_t;
 
 #define STORE_MAX 1024
@@ -26,11 +29,15 @@ size_t store_read(store_kind_t kind, void *data, size_t max);
 // The old contents stay until the new are written and checked.
 bool store_write(store_kind_t kind, const void *data, size_t len);
 
-// The radio is not started at power-up after two starts in a row that did not
-// end well, so that USB and the update still work.
+// Neither is started at power-up after two starts in a row that did not end
+// well, so that USB and the update still work.
+typedef enum { START_BLUETOOTH, START_WIFI } start_t;
+bool start_allowed(start_t what);
+void start_trying(start_t what);
+void start_worked(start_t what);
+
+// Of Bluetooth: that, and whether it was turned off.
 bool radio_allowed(void);
-void radio_trying(void);
-void radio_worked(void);
 const char *radio_kept_off(void);   // why, or NULL
 
 #endif

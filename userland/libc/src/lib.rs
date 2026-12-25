@@ -1157,3 +1157,51 @@ macro_rules! println {
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     exit(-1);
 }
+
+/// The IPv4 address of a host, given as one or by name.
+pub fn resolve(name: &str) -> core::result::Result<[u8; 4], isize> {
+    if let Some(ip) = parse_ip(name) {
+        return Ok(ip);
+    }
+    let mut ip = [0u8; 4];
+    match unsafe { syscall(53, name.as_ptr() as usize, name.len(), ip.as_mut_ptr() as usize, 0, 0, 0) } {
+        0 => Ok(ip),
+        error => Err(error),
+    }
+}
+
+pub fn parse_ip(text: &str) -> Option<[u8; 4]> {
+    let mut ip = [0u8; 4];
+    let mut parts = text.split('.');
+    for byte in &mut ip {
+        let part = parts.next()?;
+        if part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *byte = part.parse().ok()?;
+    }
+    parts.next().is_none().then_some(ip)
+}
+
+pub fn address(ip: [u8; 4], port: u16) -> sockaddr_in {
+    sockaddr_in {
+        sin_family: 2,
+        sin_port: port.to_be(),
+        sin_addr: u32::from_ne_bytes(ip),
+        sin_zero: [0; 8],
+    }
+}
+
+/// What a network call's negative result means.
+pub fn network_error(error: isize) -> &'static str {
+    match error {
+        -2 => "no such name",
+        -4 => "stopped",
+        -22 => "not a name or address",
+        -32 => "the other side has closed",
+        -100 => "not connected; see `wifi`",
+        -110 => "no answer",
+        -111 => "refused",
+        _ => "failed",
+    }
+}

@@ -170,6 +170,7 @@ pub fn init() -> KResult<Arc<DevFs>> {
     register(&devfs, "kernel", unsize!(Arc::new(crate::image::Image) => dyn Device))?;
     register(&devfs, "bl616", unsize!(Arc::new(crate::link::Bl616) => dyn Device))?;
     register(&devfs, "bluetooth", unsize!(Arc::new(crate::link::Bluetooth) => dyn Device))?;
+    register(&devfs, "net", unsize!(Arc::new(crate::net::NetDevice) => dyn Device))?;
     register(&devfs, "mouse", unsize!(Arc::new(crate::input::MouseDevice) => dyn Device))?;
     register(&devfs, "gamepad", unsize!(Arc::new(crate::input::PadDevice) => dyn Device))?;
     register(&devfs, "ktest", unsize!(Arc::new(crate::ktest::KTest) => dyn Device))?;

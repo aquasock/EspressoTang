@@ -117,8 +117,7 @@ impl Tty {
     }
 }
 
-/// Take what the UART has received. The tick calls this, so the FPGA's 512
-/// byte buffer holds what comes in between.
+/// Take what the UART has received. The timer calls this every millisecond.
 pub fn poll() {
     let mut signal = None;
     let group = {
@@ -126,6 +125,7 @@ pub fn poll() {
         while let Some(byte) = link::read_byte() {
             signal = tty.receive(byte).or(signal);
         }
+        link::tell_taken();
         if !tty.input.is_empty() || tty.end_of_file {
             tty.waiters.drain(..).for_each(scheduler::unblock_task);
         }
@@ -140,6 +140,8 @@ pub fn poll() {
 pub fn set_foreground(pgid: u32) {
     let mut tty = TTY.lock();
     tty.foreground = pgid;
+    // A job that was stopped while it read a password does not turn it back.
+    tty.raw = false;
     tty.end_of_file = false;
     tty.waiters.drain(..).for_each(scheduler::unblock_task);
     if pgid == 0 {

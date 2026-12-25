@@ -23,6 +23,7 @@ MUTANTS = [
     (STORE, "(kind * 2 + turn % 2)", "(kind * 2)"),
     (STORE, "    if (len > max)\n        len = 0;\n", ""),
     (STORE, "n >= 2 && s_slots[n - 1][1] == UNTOUCHED && ", "n >= 2 && "),
+    (STORE, "what == START_WIFI ? STORE_WIFI_LOG : STORE_LOG", "STORE_LOG"),
     (STORE, "        if (failed) {", "        if (0) {"),
     (STORE, "s_slots[n][0] != UNTOUCHED || s_slots[n][1] != UNTOUCHED", "0"),
     (STORE, "    if (n == SLOTS || ", "    if ("),
@@ -33,6 +34,7 @@ MUTANTS = [
     (KEYS, "Some((key, now + REPEAT_EVERY_MS))", "Some((key, now + REPEAT_AFTER_MS))"),
     (KEYS, "plain & 0x1f", "plain"),
 ]
+KINDS = range(5)
 count = 0
 
 
@@ -63,7 +65,7 @@ class Store:
         self.n += 1
         self.c.flash.restype = C.c_void_p
         self.c.store_read.restype = C.c_size_t
-        self.c.store_write.restype = self.c.radio_allowed.restype = C.c_bool
+        self.c.store_write.restype = self.c.radio_allowed.restype = self.c.start_allowed.restype = C.c_bool
         self.c.flash_power.argtypes = [C.c_long]
         if old:
             self.c.flash_new()
@@ -80,10 +82,10 @@ class Store:
 
 def store(path, r):
     s = Store(path)
-    kept = {0: b"", 1: b"", 2: b""}
-    expect("nothing at first", [s.read(k) for k in kept], [b""] * 3)
+    kept = {kind: b"" for kind in KINDS}
+    expect("nothing at first", [s.read(k) for k in kept], [b""] * len(kept))
     for _ in range(300):
-        kind, data = r.randrange(3), r.randbytes(r.choice([1, 112, 256, 1024]))
+        kind, data = r.choice(KINDS), r.randbytes(r.choice([1, 112, 256, 1024]))
         expect("written", s.write(kind, data), True)
         kept[kind] = data
         expect("each kind", {k: s.read(k) for k in kept}, kept)
@@ -92,7 +94,7 @@ def store(path, r):
     # Power gone at any point: the old or the new, and never neither.
     old_seen = new_seen = 0
     for i in range(400):
-        kind, data = r.randrange(3), r.randbytes(r.choice([1, 112, 256]))
+        kind, data = r.choice(KINDS), r.randbytes(r.choice([1, 112, 256]))
         s.c.flash_power(r.randrange(1, 1600))
         s.write(kind, data)
         s.restart()
@@ -113,30 +115,46 @@ def store(path, r):
     bad = 0
     for i in range(1300):
         expect("the radio is allowed", s.c.radio_allowed(), bad < 2)
-        s.c.radio_trying()
+        s.c.start_trying(0)
         good = r.random() < 0.5
         if good:
-            s.c.radio_worked()
+            s.c.start_worked(0)
         bad = 0 if good else bad + 1
         s.restart()
     # The same with the log's writes cut short: it must go on working.
     for _ in range(300):
         s.c.flash_power(r.randrange(1, 12))
-        s.c.radio_trying()
+        s.c.start_trying(0)
         s.restart()
-    s.c.radio_trying()
-    s.c.radio_worked()
+    s.c.start_trying(0)
+    s.c.start_worked(0)
     s.restart()
     expect("one good start allows it", s.c.radio_allowed(), True)
     s.write(2, b"\1")
     expect("turned off", s.c.radio_allowed(), False)
     s.write(2, b"\0")
     expect("turned on", s.c.radio_allowed(), True)
+    # Wi-Fi's starts are its own: neither's failures keep the other off.
+    for i in range(1200):
+        which = i // 3 % 2
+        s.c.start_trying(which)
+        s.c.start_trying(1 - which)
+        s.c.start_worked(1 - which)
+        s.restart()
+        s.c.start_trying(which)
+        s.restart()
+        expect("two of one's failed", s.c.start_allowed(which), False)
+        expect("none of the other's", s.c.start_allowed(1 - which), True)
+        s.c.start_trying(which)
+        expect("trying by hand", s.c.start_allowed(which), True)
+        s.c.start_worked(which)
+        s.restart()
+        expect("and good again", (s.c.start_allowed(0), s.c.start_allowed(1)), (True, True))
     # Something else's data there is no reason to stay off, and is got rid of.
     C.memset(s.c.flash() + 0xE000, 0x5a, 4096)
     for allowed in (True, True, False):
         expect("after another's data", s.c.radio_allowed(), allowed)
-        s.c.radio_trying()
+        s.c.start_trying(0)
         s.restart()
     expect("only its own sectors", s.c.flash_wrong(), 0)
 

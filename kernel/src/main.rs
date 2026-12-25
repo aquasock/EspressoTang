@@ -17,6 +17,7 @@ mod init;
 mod input;
 mod ktest;
 mod link;
+mod net;
 mod scheduler;
 mod screen;
 mod sd;
@@ -43,6 +44,7 @@ extern "C" fn kernel_main() -> ! {
     arch::timer::init();
     screen::start();
     link::start();
+    net::start();
     scheduler::spawn("init", init::run, 0, 0, scheduler::PRIO_DEFAULT).expect("init");
     scheduler::run()
 }

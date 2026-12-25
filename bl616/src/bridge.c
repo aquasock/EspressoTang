@@ -16,7 +16,7 @@ static size_t s_hello, s_stray;
 static void send(uint8_t type, const void *data, size_t len)
 {
     uint8_t wire[FRAME_WIRE(LINK_DATA_MAX)];
-    to_fpga(wire, frame_encode(wire, type, data, len));
+    to_fpga(type, wire, frame_encode(wire, type, data, len));
 }
 
 static void send_status(uint8_t type)
@@ -47,6 +47,13 @@ static void message(uint8_t type, const uint8_t *data, size_t len)
     case MSG_COMMAND:
         command_message(data, len);
         break;
+    case MSG_TAKEN:
+        if (len == 4)
+            fpga_taken(data[0] | data[1] << 8 | data[2] << 16 | (uint32_t)data[3] << 24);
+        break;
+    case MSG_FRAME:
+        wifi_part(data, len);
+        break;
     }
 }
 
@@ -62,6 +69,7 @@ static void text(uint8_t byte)
         s_hello = s_stray = 0;
         s_decoder.open = false;
         bridge.linked = true;
+        bridge.starts++;
         send_status(MSG_HELLO);
     } else if (bridge.linked && ++s_stray == STRAY_MAX) {
         bridge.linked = false;
@@ -96,5 +104,5 @@ void bridge_from_usb(const uint8_t *data, size_t len)
     if (bridge.linked)
         send(MSG_CONSOLE, data, len);
     else
-        to_fpga(data, len);
+        to_fpga(0, data, len);
 }

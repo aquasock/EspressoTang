@@ -65,6 +65,12 @@ pub enum KError {
     Interrupted,
 
     ReadOnly,
+
+    /// Not connected, or without an address.
+    NoNetwork,
+
+    /// Nothing takes connections there.
+    Refused,
 }
 
 impl KError {
@@ -90,6 +96,8 @@ impl KError {
             KError::NotEmpty => -39,
             KError::WouldBlock => -11,
             KError::Timeout => -110,
+            KError::NoNetwork => -100,
+            KError::Refused => -111,
             KError::NotSupported => -95,
             KError::Corrupt => -84,
         }

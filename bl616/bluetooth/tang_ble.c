@@ -48,6 +48,8 @@
 #include "rfparam_adapter.h"
 
 #include "keys.h"
+#include "byteorder.h"
+#include "hci_core.h"         /* struct bt_dev, for the search beside Wi-Fi */
 #include "conn_internal.h"   /* struct bt_conn: `ble` prints each object's state and references */
 #include "mm.h"
 
@@ -258,7 +260,7 @@ static int ble_start_ex(bool verbose)
         return s_enable_result;
     }
 
-    radio_trying();
+    start_trying(START_BLUETOOTH);
     s_heap_before = kfree_size(0);
     int32_t rc = rfparam_init(0, NULL, 0);
     if (rc != 0) {
@@ -1907,6 +1909,71 @@ static void ble_auto_stop(void)
 static void ble_auto_resume(void)
 {
     ble_signal(BLE_EV_ARM);
+}
+
+/* The SDK's search for the whitelisted devices listens for 30 ms of every 60,
+ * and Wi-Fi, on the same antenna, loses what comes meanwhile: TCP went from 285
+ * to 15 KB/s.  Beside Wi-Fi it listens for 30 ms of every 200.  This is
+ * bt_le_auto_conn() of the SDK's hci_core.c with that changed. */
+#define QUIET_INTERVAL 0x0140              /* of 0.625 ms */
+#define QUIET_WINDOW   0x0030
+static volatile bool s_quiet;
+
+int __real_bt_le_auto_conn(const struct bt_le_conn_param *conn_param);
+int __wrap_bt_le_auto_conn(const struct bt_le_conn_param *conn_param)
+{
+#if defined(CONFIG_BT_PRIVACY)
+#error "the search beside Wi-Fi uses the identity address"
+#endif
+    if (!s_quiet || atomic_test_bit(bt_dev.flags, BT_DEV_SCANNING)) {
+        return __real_bt_le_auto_conn(conn_param);
+    }
+    const bt_addr_le_t *own = &bt_dev.id_addr[BT_ID_DEFAULT];
+    struct net_buf *buf;
+    if (own->type == BT_ADDR_LE_RANDOM && bt_addr_cmp(&own->a, &bt_dev.random_addr.a)) {
+        buf = bt_hci_cmd_create(BT_HCI_OP_LE_SET_RANDOM_ADDRESS, sizeof(own->a));
+        if (!buf) {
+            return -ENOBUFS;
+        }
+        net_buf_add_mem(buf, &own->a, sizeof(own->a));
+        const int err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_RANDOM_ADDRESS, buf, NULL);
+        if (err) {
+            return err;
+        }
+        bt_addr_copy(&bt_dev.random_addr.a, &own->a);
+        bt_dev.random_addr.type = BT_ADDR_LE_RANDOM;
+    }
+    buf = bt_hci_cmd_create(BT_HCI_OP_LE_CREATE_CONN, sizeof(struct bt_hci_cp_le_create_conn));
+    if (!buf) {
+        return -ENOBUFS;
+    }
+    struct bt_hci_cp_le_create_conn *cp = net_buf_add(buf, sizeof(*cp));
+    memset(cp, 0, sizeof(*cp));
+    cp->filter_policy = BT_HCI_LE_CREATE_CONN_FP_WHITELIST;
+    cp->own_addr_type = own->type;
+    cp->scan_interval = sys_cpu_to_le16(QUIET_INTERVAL);
+    cp->scan_window = sys_cpu_to_le16(QUIET_WINDOW);
+    cp->conn_interval_min = sys_cpu_to_le16(conn_param->interval_min);
+    cp->conn_interval_max = sys_cpu_to_le16(conn_param->interval_max);
+    cp->conn_latency = sys_cpu_to_le16(conn_param->latency);
+    cp->supervision_timeout = sys_cpu_to_le16(conn_param->timeout);
+    /* First, so that a connection made at once finds it set. */
+    atomic_set_bit(bt_dev.flags, BT_DEV_AUTO_CONN);
+    const int err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_CREATE_CONN, buf, NULL);
+    if (err) {
+        atomic_clear_bit(bt_dev.flags, BT_DEV_AUTO_CONN);
+    }
+    return err;
+}
+
+void tang_ble_quiet(bool quiet)
+{
+    if (s_quiet == quiet) {
+        return;
+    }
+    s_quiet = quiet;
+    ble_auto_stop();                       /* and start it again, the other way */
+    ble_auto_resume();
 }
 
 static void ble_reconnect_update(void)

@@ -6,6 +6,7 @@
 //! in messages, the console's bytes among them, until the kernel stops.
 
 mod frame;
+mod parts;
 
 use alloc::collections::VecDeque;
 use core::cell::UnsafeCell;
@@ -14,27 +15,39 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::arch::{sync::Mutex, timer::uptime_ms};
 use crate::prelude::*;
 use crate::vfs::devfs::Device;
-use crate::{console, input, scheduler};
+use crate::{console, input, net, scheduler};
 use crate::scheduler::process;
 use frame::{Decoder, Event, DATA_MAX, WIRE};
+use parts::Joiner;
+pub use parts::ETHERNET_MAX;
 
 const HELLO: u8 = 0x01;
 const BYE: u8 = 0x02;
 const CONSOLE: u8 = 0x10;
 const STATUS: u8 = 0x20;
+const TAKEN: u8 = 0x21;
 const COMMAND: u8 = 0x30;
 const OUTPUT: u8 = 0x31;
 const DONE: u8 = 0x32;
 const KEYBOARD: u8 = 0x40;
 const MOUSE: u8 = 0x41;
 const PAD: u8 = 0x42;
+const NETWORK: u8 = 0x50;
+const FRAME: u8 = 0x51;
 const ASK: &[u8] = b"\x1b_EspressoTang link 1\x1b\\";
 const ANSWER_MS: u64 = 300;
+/// The BL616 keeps at most 508 bytes under way; it hears this often of what has
+/// been taken out of the FPGA's buffer, and at the end of every look.
+const TELL_EVERY: u32 = 128;
 
 static LINKED: AtomicBool = AtomicBool::new(false);
 
 struct Link {
     decoder: Decoder,
+    /// Bytes since HELLO, and of those what the BL616 was told.
+    taken: u32,
+    told: u32,
+    joiner: Joiner,
     /// Until when a zero may start the answer to `ASK`.
     asked_until: u64,
     typed: VecDeque<u8>,
@@ -52,6 +65,9 @@ struct Command {
 
 static LINK: Mutex<Link> = Mutex::new(Link {
     decoder: Decoder::new(),
+    taken: 0,
+    told: 0,
+    joiner: Joiner::new(),
     asked_until: 0,
     typed: VecDeque::new(),
     status: None,
@@ -94,8 +110,9 @@ impl Link {
     fn lost(&mut self) {
         LINKED.store(false, Ordering::Relaxed);
         input::release();
+        net::lost();
         if core::mem::take(&mut self.command.running) {
-            self.command.output.extend(b"bt: the BL616 has started again\n");
+            self.command.output.extend(b"the BL616 has started again\n");
             self.command.code = 1;
         }
     }
@@ -113,6 +130,7 @@ impl Link {
             self.typed.push_back(byte);
             return;
         }
+        self.taken = self.taken.wrapping_add(1);
         match self.decoder.feed(byte) {
             Event::None => {}
             Event::Text => {
@@ -122,7 +140,11 @@ impl Link {
                     self.ask();
                 }
             }
-            Event::Message(HELLO) => LINKED.store(true, Ordering::Relaxed),
+            Event::Message(HELLO) => {
+                LINKED.store(true, Ordering::Relaxed);
+                self.taken = 0;
+                self.tell();
+            }
             Event::Message(CONSOLE) if linked => self.typed.extend(self.decoder.data()),
             Event::Message(STATUS) if linked => self.status = Some(self.decoder.data().to_vec()),
             Event::Message(kind) if linked => self.message(kind),
@@ -130,12 +152,25 @@ impl Link {
         }
     }
 
+    fn tell(&mut self) {
+        self.told = self.taken;
+        send(TAKEN, &self.taken.to_le_bytes());
+    }
+
     fn message(&mut self, kind: u8) {
-        let Self { decoder, typed, command, .. } = self;
+        let Self { decoder, typed, command, joiner, .. } = self;
         match (kind, decoder.data()) {
             (KEYBOARD, report) => input::keyboard(report, |byte| typed.push_back(byte)),
             (MOUSE, data) => input::mouse(data),
             (PAD, data) => input::pad(data),
+            (FRAME, part) => {
+                if let Some(frame) = joiner.take(part) {
+                    net::received(frame);
+                }
+            }
+            (NETWORK, &[up, a, b, c, d, e, f, _signal, ref seed @ ..]) if seed.len() == 8 => {
+                net::state(up != 0, &[a, b, c, d, e, f], seed.try_into().unwrap());
+            }
             (OUTPUT, [number, text @ ..]) if command.running && *number == command.number => {
                 if command.output.len() < OUTPUT_MAX {
                     command.output.extend(text);
@@ -160,8 +195,31 @@ pub fn read_byte() -> Option<u8> {
             break;
         };
         link.receive(byte);
+        if link.taken.wrapping_sub(link.told) >= TELL_EVERY && LINKED.load(Ordering::Relaxed) {
+            link.tell();
+        }
     }
     link.typed.pop_front()
+}
+
+/// Tell the BL616 how much room there is, if that has changed.
+pub fn tell_taken() {
+    let mut link = LINK.lock();
+    if link.taken != link.told && LINKED.load(Ordering::Relaxed) {
+        link.tell();
+    }
+}
+
+/// An Ethernet frame for the network; dropped if the BL616 is not there.
+/// `count` is the caller's, from one frame to the next.
+pub fn send_frame(frame: &[u8], count: &mut u8) {
+    parts::split(frame, count, |part| {
+        crate::arch::interrupts::critical_section(|| {
+            if LINKED.load(Ordering::Relaxed) {
+                send(FRAME, part);
+            }
+        });
+    });
 }
 
 pub fn start() {

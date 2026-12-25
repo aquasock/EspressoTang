@@ -32,6 +32,17 @@ MUTANTS = [
     ("bl616/src/bridge.c", "        plain = i + 1;", "        plain = i;"),
     ("bl616/src/bridge.c", "    s_stray = 0;\n    switch", "    switch"),
     ("bl616/src/bridge.c", "    if (bridge.linked)\n        send(type, data, len);", "    send(type, data, len);"),
+    ("bl616/src/parts.c", "count != ((p->count + 1) & PART_COUNT)", "false"),
+    ("bl616/src/parts.c", "p->len + len - 1 > sizeof(p->frame)", "p->len + len - 1 > sizeof(p->frame) - 1"),
+    ("bl616/src/parts.c", "*at + n == len ? PART_LAST", "n < PART_MAX ? PART_LAST"),
+    ("bl616/src/flow.c", "f->sent - f->taken + len > ROOM", "f->sent - f->taken + len > ROOM + 200"),
+    ("bl616/src/flow.c", "now_ms - f->since > SILENCE_MS", "false"),
+    ("bl616/src/flow.c", "        f->lost -= taken - f->sent;\n", ""),
+    ("bl616/src/flow.c", "            f->lost += f->sent - f->taken;\n", ""),
+    ("bl616/src/flow.c", "f->level + len > PACE_BURST", "f->level + len > PACE_BURST * 3"),
+    ("kernel/src/link/parts.rs", "!first && !next", "false"),
+    ("kernel/src/link/parts.rs", "from + part.len() > ETHERNET_MAX", "from + part.len() >= ETHERNET_MAX"),
+    ("kernel/src/link/parts.rs", "let from = if first { 0 }", "let from = if false { 0 }"),
     ("kernel/src/link/frame.rs", "self.open = !good;", "self.open = false;"),
     ("kernel/src/link/frame.rs", "if next != self.len || body < 3", "if body < 3"),
     ("kernel/src/link/frame.rs", "crc == crc16(self.hold[..body - 2].iter().copied())", "true"),
@@ -57,7 +68,7 @@ def build(root, work):
     src = f"{root}/bl616/src"
     subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                     "-fsanitize=undefined", "-fno-sanitize-recover", f"-I{src}", "-o", c,
-                    f"{src}/frame.c", f"{src}/bridge.c", f"{root}/tests/link/ends.c"], check=True)
+                    f"{src}/frame.c", f"{src}/bridge.c", f"{src}/flow.c", f"{src}/parts.c", f"{root}/tests/link/ends.c"], check=True)
     subprocess.run([os.path.expanduser("~/.cargo/bin/rustc"), "--edition=2021", "--crate-type=cdylib",
                     "-O", "-Cdebug-assertions", "-Cpanic=abort", "-Awarnings", "-o", r,
                     f"{root}/tests/link/ends.rs"], check=True)
@@ -141,8 +152,7 @@ def some(r, top):
     return bytes(n)
 
 
-def judge(root, work, rounds):
-    e = Ends(*build(root, work))
+def judge(e, rounds):
     r = random.Random(1)
     # The same bytes from all three, and each reads them.
     for i in range(rounds):
@@ -225,6 +235,15 @@ def judge(root, work, rounds):
         expect("a command", out.raw[:n] == command)
         e.fpga = b""
         e.c.link_send(0x40, command, C.c_size_t(len(command)))
+        frame = some(r, MAX)
+        expect("a frame's part shows nothing", e.from_fpga(bl616.encode(0x51, frame), r) == (b"", b""))
+        n = e.c.ends_part(out)
+        expect("a frame's part", out.raw[:n] == frame)
+        count = r.randrange(1 << 32)
+        e.from_fpga(bl616.encode(0x21, count.to_bytes(4, "little")) + bl616.encode(0x21, b"abc"), r)
+        expect("what was taken", e.c.ends_taken() & 0xffffffff == count)
+        e.fpga = b""
+        e.c.link_send(0x40, command, C.c_size_t(len(command)))
         expect("a report", e.fpga == bl616.encode(0x40, command))
         # The kernel asking again, as after its restart, is answered.
         expect("asked again", e.from_fpga(ASK, r) == (ASK, bl616.encode(1, status)))
@@ -241,9 +260,134 @@ def judge(root, work, rounds):
         expect("no report into plain text", e.fpga == b"")
 
 
+def pieces(raw):
+    out = []
+    while raw:
+        n = raw[0] | raw[1] << 8
+        out.append(raw[2:2 + n])
+        raw = raw[2 + n:]
+    return out
+
+
+def frames(e, rounds):
+    """Ethernet frames cut up and put together, by both ends, with parts lost."""
+    r = random.Random(2)
+    e.c.ends_split.restype = e.k.k_split.restype = e.c.parts_take.restype = e.k.k_join.restype = C.c_size_t
+    e.c.parts_size.restype = e.c.ends_part.restype = C.c_size_t
+    e.k.k_joiner.restype = C.c_void_p
+    e.k.k_join.argtypes = [C.c_void_p, C.c_char_p, C.c_size_t, C.c_char_p]
+    held, joiner, room = C.create_string_buffer(e.c.parts_size()), e.k.k_joiner(), C.create_string_buffer(4096)
+
+    def bl616_takes(part):
+        n = e.c.parts_take(held, part, C.c_size_t(len(part)))
+        return held.raw[:n]
+
+    def kernel_takes(part):
+        n = e.k.k_join(joiner, part, len(part), room)
+        return room.raw[:n]
+
+    counts = C.c_uint8(0), C.c_uint8(0)
+    for _ in range(rounds):
+        n = r.choice([1, 14, 60, 238, 239, 240, 478, 479, 1513, 1514, r.randrange(1, 1515)])
+        frame = r.randbytes(n)
+        cut = []
+        for split, count in ((e.c.ends_split, counts[0]), (e.k.k_split, counts[1])):
+            size = split(frame, C.c_size_t(n), C.byref(count), room)
+            cut.append(pieces(room.raw[:size]))
+        expect("both cut alike", cut[0] == cut[1])
+        expect("in few", len(cut[0]) == (n + 238) // 239 and all(len(p) <= MAX for p in cut[0]))
+        for name, takes in (("BL616", bl616_takes), ("kernel", kernel_takes)):
+            got = [takes(p) for p in cut[0]]
+            expect(f"the {name} puts it together", got == [b""] * (len(got) - 1) + [frame])
+            if len(cut[0]) > 1:
+                gone = r.randrange(len(cut[0]))
+                expect(f"the {name} without a part", not any(takes(p) for i, p in enumerate(cut[0]) if i != gone))
+                expect(f"the {name} the next time", [takes(p) for p in cut[0]][-1] == frame)
+            for junk in (b"", b"\xc0", b"\x00" + bytes(239)):
+                expect(f"the {name} of nonsense", takes(junk) == b"")
+            # One that never ends.
+            takes(b"\x80" + bytes(239))
+            expect(f"the {name} of too long a one",
+                   not any(takes(bytes([(1 + i) & 63 | (64 if i > 6 else 0)]) + bytes(239)) for i in range(9)))
+
+
+def flow(e, rounds):
+    """The BL616 against a buffer that a kernel empties, and the kernel's word of it."""
+    r = random.Random(3)
+    e.c.flow_send.restype = C.c_bool
+    e.c.flow_size.restype = C.c_size_t
+    f = C.create_string_buffer(e.c.flow_size())
+
+    def send(n, now):
+        return e.c.flow_send(f, C.c_size_t(n), C.c_uint64(now))
+
+    for _ in range(rounds):
+        tells, now, wire = r.random() < 0.8, r.randrange(1 << 40), 0
+        every = r.choice([1, 2, 10]) if tells else 10
+        loses = tells and r.random() < 0.3
+        e.c.flow_start(f)
+        fill = taken = sent = told = 0
+        if tells:
+            e.c.flow_taken(f, 0, C.c_uint64(now))
+        quiet, worst_quiet = 0, 0
+        for tick in range(600):
+            now += 1
+            room = 500                      # the wire carries this in a millisecond
+            went = 0
+            while True:
+                n = r.randrange(6, 247)
+                if room < n or not send(n, now):
+                    break
+                room -= n
+                sent += n
+                went += n
+                arrived = n
+                if loses and r.random() < 0.02:
+                    arrived -= r.randrange(1, n + 1)  # to noise
+                fill += arrived
+                expect("the buffer holds it", fill <= 512)
+            quiet = 0 if went else quiet + 1
+            worst_quiet = max(worst_quiet, quiet)
+            if tick % every == every - 1:
+                taken, fill = taken + fill, 0
+                if tells and taken != told:
+                    told = taken
+                    e.c.flow_taken(f, C.c_uint32(taken & 0xffffffff), C.c_uint64(now))
+        # Lost bytes hold it up, and it goes on.
+        expect("never stuck", worst_quiet <= (105 if loses else 15))
+        if tells and not loses and every == 1:
+            expect("fast", sent > 600 * 200)
+        if not tells:
+            expect("slow", 600 * 15 < sent < 600 * 21)
+        # A kernel that says nothing for a while, and then of all at once.
+        if tells and not loses:
+            for _ in range(130):
+                now += 1
+                n = send(200, now) and 200
+                sent += n
+            taken = sent
+            e.c.flow_taken(f, C.c_uint32(taken), C.c_uint64(now))
+            expect("and knows it is empty", send(200, now) and send(200, now) and not send(200, now))
+            now += 1
+            e.c.flow_taken(f, C.c_uint32(taken + 100), C.c_uint64(now))
+            expect("and how full it is", send(200, now) and not send(100, now))
+    # Bytes that never arrived do not take room for good.
+    for _ in range(rounds):
+        now, lost = r.randrange(1 << 40), r.randrange(1, 400)
+        e.c.flow_start(f)
+        e.c.flow_taken(f, 0, C.c_uint64(now))
+        expect("they go", send(lost, now))
+        expect("and later others", send(240, now + 200))
+        e.c.flow_taken(f, 240, C.c_uint64(now + 201))
+        expect("with all the room", send(240, now + 201) and send(240, now + 201) and not send(60, now + 201))
+
+
 def one(root, rounds):
     with tempfile.TemporaryDirectory() as work:
-        judge(root, work, rounds)
+        e = Ends(*build(root, work))
+        judge(e, rounds)
+        frames(e, rounds // 2)
+        flow(e, rounds // 20)
 
 
 def main():

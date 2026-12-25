@@ -22,12 +22,17 @@ enum {
     MSG_BYE = 0x02,     // from EspressoOS: plain text follows
     MSG_CONSOLE = 0x10, // console bytes, either way
     MSG_STATUS = 0x20,  // empty from EspressoOS; text in answer
+    MSG_TAKEN = 0x21,   // from EspressoOS: how many bytes it has taken since MSG_HELLO's
+                        // last, 32 bits (flow.h)
     MSG_COMMAND = 0x30, // from EspressoOS: a number, text (command.h)
     MSG_OUTPUT = 0x31,  // to it: the command's number, text
     MSG_DONE = 0x32,    // to it: the command's number, its status
     MSG_KEYBOARD = 0x40,// to it: a HID boot keyboard's report
     MSG_MOUSE = 0x41,   // to it: buttons, pressed; x, y, wheel since the last, 16 bits
     MSG_PAD = 0x42,     // to it: which; connected; buttons, 16 bits; hat; four sticks, 16 bits
+    MSG_NETWORK = 0x50, // to it: Wi-Fi connected; the address, 6 bytes; signal, dBm;
+                        // 8 random bytes
+    MSG_FRAME = 0x51,   // part of an Ethernet frame, either way (parts.h)
 };
 
 // EspressoOS asks for messages with this. A terminal shows nothing for it.

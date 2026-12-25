@@ -14,6 +14,7 @@
 #include "store.h"
 #include "tang_ble.h"
 #include "tang_btpad_hooks.h"
+#include "wifi.h"
 
 #define ARGS 16
 
@@ -94,8 +95,12 @@ static int crash(int argc, char **argv)
 {
     // "radio": as if the radio's last two starts had failed.
     if (argc == 2 && !strcmp(argv[1], "radio")) {
-        radio_trying();
-        radio_trying();
+        start_trying(START_BLUETOOTH);
+        start_trying(START_BLUETOOTH);
+    }
+    if (argc == 2 && !strcmp(argv[1], "wifi")) {
+        start_trying(START_WIFI);
+        start_trying(START_WIFI);
     }
     command_printf("crashing\n");
     vTaskDelay(pdMS_TO_TICKS(200));
@@ -113,6 +118,7 @@ static const struct {
     { "mouse", cmd_blemouse, "pair [name] | watch | on | off | forget" },
     { "combo", cmd_blecombo, "the same, for a keyboard and mouse in one" },
     { "gamepad", tang_btpad_cmd, "pair | watch | on N | off N | forget N" },
+    { "wifi", wifi_command, NULL }, // EspressoOS's `wifi` sends these,
     { "radio", radio, "on | off: whether it starts at power-up" },
     { "details", cmd_details, "on | off: how keyboards and mice are set up" },
     { "crash", crash, NULL },
@@ -142,10 +148,20 @@ static void command(void *arg)
     // The console and the update are there first, whatever the radio does.
     vTaskDelay(pdMS_TO_TICKS(1500));
     tang_ble_boot();
+    uint32_t wait = wifi_boot();
+    const TickType_t since = xTaskGetTickCount();
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const TickType_t gone = xTaskGetTickCount() - since;
+        const bool given = ulTaskNotifyTake(pdTRUE,
+            !wait ? portMAX_DELAY : gone < wait ? wait - gone : 0);
+        if (!given) {
+            wait = 0;
+            wifi_boot_now();
+            continue;
+        }
         const uint8_t code = (uint8_t)run(s_line);
         const uint8_t number = s_number;
+        memset(s_line, 0, sizeof(s_line)); // there may be a password in it
         s_running = false;
         answer(MSG_DONE, number, &code, 1);
     }
@@ -156,7 +172,7 @@ void command_message(const uint8_t *data, size_t len)
     if (len == 0)
         return;
     if (s_running) {
-        static const char busy[] = "bt: the last command is still running\n";
+        static const char busy[] = "bl616: the last command is still running\n";
         const uint8_t code = 1;
         s_stop = true;
         if (len > 1) {

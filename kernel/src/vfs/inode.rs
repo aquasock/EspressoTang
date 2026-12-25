@@ -169,6 +169,15 @@ pub trait Inode: Send + Sync {
         Err(KError::NotSupported)
     }
 
+    /// Of sockets.
+    fn connect(&self, _address: [u8; 4], _port: u16) -> KResult<()> {
+        Err(KError::InvalidArgument)
+    }
+
+    fn bind(&self, _port: u16) -> KResult<()> {
+        Err(KError::InvalidArgument)
+    }
+
     fn readdir(&self, _index: usize) -> KResult<Option<DirEntry>> {
         Err(KError::NotADirectory)
     }

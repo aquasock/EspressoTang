@@ -9,6 +9,9 @@ only in compiled form. Those that the firmware is linked with are:
 
     libbtblecontroller_bl616_ble1m2s1bredr1.a   the Bluetooth controller
     libbtprofile_bl616.a                        Bluetooth Classic profiles
+    libwl80211_bl616.a                          Wi-Fi: scanning and joining
+    libmacsw_bl616.a                            Wi-Fi: the radio's protocol
+    libmacsw_config_bl616_default.a             Wi-Fi: its settings
     libbl616_phyrf.a                            the radio's calibration
     libpka_bl616.a                              public-key arithmetic
     libcsi_xt900p32f_dsp.a                      signal processing

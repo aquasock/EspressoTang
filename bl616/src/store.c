@@ -93,18 +93,23 @@ bool store_write(store_kind_t kind, const void *data, size_t len)
     return good;
 }
 
-// A start of the radio takes the next of these, and marks it when it worked.
+// A start of either radio takes the next of these, and marks it when it worked.
 // Flash can be written without erasing where it was not.
 #define TRYING 0x21595254u
 #define UNTOUCHED 0xffffffffu
 #define SLOTS (SECTOR / 8)
 
-static uint32_t s_slots[SLOTS][2]; // under the lock
-static int s_slot = -1;             // this start's
+static uint32_t s_slots[SLOTS][2];     // under the lock
+static int s_slot[2] = { -1, -1 };      // this start's, of each
 
-static uint32_t slots_read(void)
+static uint32_t log_of(start_t what)
 {
-    if (bflb_flash_read(STORE_LOG, (uint8_t *)s_slots, SECTOR))
+    return what == START_WIFI ? STORE_WIFI_LOG : STORE_LOG;
+}
+
+static uint32_t slots_read(start_t what)
+{
+    if (bflb_flash_read(log_of(what), (uint8_t *)s_slots, SECTOR))
         memset(s_slots, 0xff, SECTOR);
     uint32_t n = 0;
     while (n < SLOTS && s_slots[n][0] == TRYING)
@@ -112,13 +117,13 @@ static uint32_t slots_read(void)
     return n;
 }
 
-static bool two_failed(void)
+bool start_allowed(start_t what)
 {
     lock();
-    const uint32_t n = slots_read();
+    const uint32_t n = slots_read(what);
     const bool failed = n >= 2 && s_slots[n - 1][1] == UNTOUCHED && s_slots[n - 2][1] == UNTOUCHED;
     unlock();
-    return failed;
+    return s_slot[what] >= 0 || !failed;
 }
 
 const char *radio_kept_off(void)
@@ -126,7 +131,7 @@ const char *radio_kept_off(void)
     uint8_t off = 0;
     if (store_read(STORE_RADIO_OFF, &off, 1) && off)
         return "turned off";
-    return s_slot < 0 && two_failed() ? "left off, its last two starts failed; `bt radio on` tries again" : NULL;
+    return start_allowed(START_BLUETOOTH) ? NULL : "left off, its last two starts failed; `bt radio on` tries again";
 }
 
 bool radio_allowed(void)
@@ -134,33 +139,34 @@ bool radio_allowed(void)
     return !radio_kept_off();
 }
 
-void radio_trying(void)
+void start_trying(start_t what)
 {
+    const uint32_t at = log_of(what);
     lock();
-    uint32_t n = slots_read();
+    uint32_t n = slots_read(what);
     // What is there after the last must be blank to be written.
     if (n == SLOTS || s_slots[n][0] != UNTOUCHED || s_slots[n][1] != UNTOUCHED) {
         const bool failed = n && s_slots[n - 1][1] == UNTOUCHED;
-        bflb_flash_erase(STORE_LOG, SECTOR);
+        bflb_flash_erase(at, SECTOR);
         n = 0;
         if (failed) { // still counts
             s_slots[0][0] = TRYING;
-            bflb_flash_write(STORE_LOG, (uint8_t *)s_slots[0], 4);
+            bflb_flash_write(at, (uint8_t *)s_slots[0], 4);
             n = 1;
         }
     }
     s_slots[n][0] = TRYING;
-    bflb_flash_write(STORE_LOG + n * 8, (uint8_t *)s_slots[n], 4);
-    s_slot = n;
+    bflb_flash_write(at + n * 8, (uint8_t *)s_slots[n], 4);
+    s_slot[what] = n;
     unlock();
 }
 
-void radio_worked(void)
+void start_worked(start_t what)
 {
     lock();
-    if (s_slot >= 0) {
-        s_slots[s_slot][1] = 0;
-        bflb_flash_write(STORE_LOG + s_slot * 8 + 4, (uint8_t *)&s_slots[s_slot][1], 4);
+    if (s_slot[what] >= 0) {
+        uint32_t done = 0;
+        bflb_flash_write(log_of(what) + s_slot[what] * 8 + 4, (uint8_t *)&done, 4);
     }
     unlock();
 }

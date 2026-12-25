@@ -90,13 +90,14 @@ static void send_pad(int pad, bool always)
 static void input(void *arg)
 {
     uint64_t up_since = 0;
-    bool linked = false, marked = false;
+    uint32_t starts = 0;
+    bool marked = false;
     (void)arg;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200));
         // EspressoOS has started: it knows nothing of what is held.
-        const bool fresh = bridge.linked && !linked;
-        linked = bridge.linked;
+        const bool fresh = bridge.starts != starts;
+        starts = bridge.starts;
         uint8_t report[KEYBOARD_REPORT];
         while (xQueueReceive(s_keyboard, report, 0) == pdTRUE)
             link_send(MSG_KEYBOARD, report, sizeof(report));
@@ -109,7 +110,7 @@ static void input(void *arg)
             if (!up_since)
                 up_since = now;
             else if (now - up_since > RADIO_GOOD_MS) {
-                radio_worked();
+                start_worked(START_BLUETOOTH);
                 marked = true;
             }
         }
