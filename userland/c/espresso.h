@@ -10,6 +10,11 @@ void sleep_ms(unsigned ms);
 // Since the system started.
 unsigned uptime_ms(void);
 
+// Have what is typed at once and not shown, until turned off or the program ends.
+bool console_raw(bool raw);
+// How many bytes standard input can read without waiting, if it is the console.
+int console_typed(void);
+
 // The memory malloc has, 4 MiB unless a program defines this as something else.
 extern const unsigned heap_size;
 

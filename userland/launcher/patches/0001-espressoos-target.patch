@@ -1,0 +1,518 @@
+diff --git a/components/retro-go/config.h b/components/retro-go/config.h
+index ad3b70d..a618f41 100644
+--- a/components/retro-go/config.h
++++ b/components/retro-go/config.h
+@@ -30,6 +30,8 @@
+ #include "targets/vmu/config.h"
+ #elif defined(RG_TARGET_CROKPOCKET)
+ #include "targets/crokpocket/config.h"
++#elif defined(RG_TARGET_ESPRESSO)
++#include "targets/espresso/config.h"
+ #elif defined(RG_TARGET_REDROID_GO)
+ #include "targets/redroid-go/config.h"
+ #else
+@@ -163,6 +165,10 @@
+ #define RG_SCREEN_VISIBLE_AREA {0, 0, 0, 0}
+ #endif
+ 
++#ifndef RG_TIMEZONE_DEFAULT
++#define RG_TIMEZONE_DEFAULT "EST+5"
++#endif
++
+ #ifndef RG_LANG_DEFAULT
+ #define RG_LANG_DEFAULT RG_LANG_EN
+ #endif
+diff --git a/components/retro-go/rg_display.c b/components/retro-go/rg_display.c
+index d1b6eac..2cfb955 100644
+--- a/components/retro-go/rg_display.c
++++ b/components/retro-go/rg_display.c
+@@ -40,6 +40,8 @@ static inline void lcd_send_buffer(uint16_t *buffer, size_t length);
+ #include "drivers/display/ili9341.h"
+ #elif RG_SCREEN_DRIVER == 99
+ #include "drivers/display/sdl2.h"
++#elif RG_SCREEN_DRIVER == 100
++#include "drivers/display/espresso.h"
+ #else
+ #include "drivers/display/dummy.h"
+ #endif
+@@ -503,7 +505,12 @@ void rg_display_submit(const rg_surface_t *update, uint32_t flags)
+         display.changed = true;
+     }
+ 
++#ifdef RG_TARGET_ESPRESSO
++    lcd_draw(update); // There are no tasks, and all the launcher submits is as large as the screen
++    display.changed = false;
++#else
+     rg_task_send(display_task_queue, &(rg_task_msg_t){.dataPtr = update});
++#endif
+ 
+     counters.blockTime += rg_system_timer() - time_start;
+     counters.totalFrames++;
+@@ -511,6 +518,9 @@ void rg_display_submit(const rg_surface_t *update, uint32_t flags)
+ 
+ bool rg_display_sync(bool block)
+ {
++#ifdef RG_TARGET_ESPRESSO
++    return true;
++#endif
+     while (block && rg_task_messages_waiting(display_task_queue))
+         continue; // We should probably yield?
+     return !rg_task_messages_waiting(display_task_queue);
+@@ -614,7 +624,9 @@ void rg_display_clear(uint16_t color_le)
+ 
+ void rg_display_deinit(void)
+ {
++#ifndef RG_TARGET_ESPRESSO
+     rg_task_send(display_task_queue, &(rg_task_msg_t){.type = RG_TASK_MSG_STOP});
++#endif
+     // lcd_set_backlight(0);
+     lcd_deinit();
+     RG_LOGI("Display terminated.\n");
+@@ -646,7 +658,9 @@ void rg_display_init(void)
+     rg_display_clear(C_BLACK);
+     rg_task_delay(80); // Wait for the screen be cleared before turning on the backlight (40ms doesn't seem to be enough...)
+     lcd_set_backlight(config.backlight);
++#ifndef RG_TARGET_ESPRESSO
+     display_task_queue = rg_task_create("rg_display", &display_task, NULL, 4 * 1024, RG_TASK_PRIORITY_6, 1);
++#endif
+     if (config.border_file)
+         load_border_file(config.border_file);
+     RG_LOGI("Display ready.\n");
+diff --git a/components/retro-go/rg_display.h b/components/retro-go/rg_display.h
+index b17a2f7..670a808 100644
+--- a/components/retro-go/rg_display.h
++++ b/components/retro-go/rg_display.h
+@@ -105,6 +105,11 @@ void rg_display_write_rect(int left, int top, int width, int height, int stride,
+ void rg_display_clear_rect(int left, int top, int width, int height, uint16_t color_le);
+ void rg_display_clear_except(int left, int top, int width, int height, uint16_t color_le);
+ void rg_display_clear(uint16_t color_le);
++#ifdef RG_TARGET_ESPRESSO
++void rg_display_flush(void);     // Show what was drawn since the last time
++void rg_display_lend(void);      // Let another program have the screen
++void rg_display_take_back(void);
++#endif
+ bool rg_display_sync(bool block);
+ void rg_display_force_redraw(void);
+ void rg_display_submit(const rg_surface_t *update, uint32_t flags);
+diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
+index 1dec0e1..a21a172 100644
+--- a/components/retro-go/rg_gui.c
++++ b/components/retro-go/rg_gui.c
+@@ -2018,8 +2018,10 @@ void rg_gui_options_menu(void)
+         #if RG_SCREEN_BACKLIGHT
+         {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
+         #endif
++        #ifndef RG_TARGET_ESPRESSO // The launcher has no sound there
+         {0, _("Volume"),        "-", RG_DIALOG_FLAG_NORMAL, &volume_update_cb},
+         {0, _("Audio out"),     "-", RG_DIALOG_FLAG_NORMAL, &audio_update_cb},
++        #endif
+         RG_DIALOG_END,
+     };
+     const rg_gui_option_t misc_options[] = {
+diff --git a/components/retro-go/rg_input.c b/components/retro-go/rg_input.c
+index b49c05e..55a5b57 100644
+--- a/components/retro-go/rg_input.c
++++ b/components/retro-go/rg_input.c
+@@ -11,6 +11,8 @@
+ // This is a lazy way to silence deprecation notices on some esp-idf versions...
+ // This hardcoded value is the first thing to check if something stops working!
+ #define ADC_ATTEN_DB_11 3
++#elif defined(RG_TARGET_ESPRESSO)
++#include "drivers/input/espresso.h"
+ #else
+ #include <SDL2/SDL.h>
+ #endif
+@@ -199,6 +201,10 @@ bool rg_input_read_gamepad_raw(uint32_t *out)
+     }
+ #endif
+ 
++#if defined(RG_TARGET_ESPRESSO)
++    state = read_pads_and_keys();
++#endif
++
+ #if defined(RG_GAMEPAD_VIRT_MAP)
+     for (size_t i = 0; i < RG_COUNT(keymap_virt); ++i)
+     {
+@@ -354,6 +360,14 @@ void rg_input_init(void)
+     }
+ #endif
+ 
++#if defined(RG_TARGET_ESPRESSO)
++    // There are no tasks: rg_input_read_gamepad looks at the pads itself
++    gamepad_mapped = RG_KEY_ALL;
++    gamepad_state = 0;
++    console_raw(true);
++    return;
++#endif
++
+     // The first read returns bogus data in some drivers, waste it.
+     rg_input_read_gamepad_raw(NULL);
+ 
+@@ -367,6 +381,9 @@ void rg_input_init(void)
+ void rg_input_deinit(void)
+ {
+     input_task_running = false;
++#ifdef RG_TARGET_ESPRESSO
++    console_raw(false);
++#endif
+     // while (gamepad_state != -1)
+     //     rg_task_yield();
+     RG_LOGI("Input terminated.\n");
+@@ -381,6 +398,9 @@ uint32_t rg_input_read_gamepad(void)
+ {
+ #ifdef RG_TARGET_SDL2
+     SDL_PumpEvents();
++#elif defined(RG_TARGET_ESPRESSO)
++    rg_display_flush();
++    rg_input_read_gamepad_raw(&gamepad_state);
+ #endif
+     return gamepad_state;
+ }
+diff --git a/components/retro-go/rg_storage.c b/components/retro-go/rg_storage.c
+index ae8dd68..214553e 100644
+--- a/components/retro-go/rg_storage.c
++++ b/components/retro-go/rg_storage.c
+@@ -162,6 +162,15 @@ void rg_storage_init(void)
+     RG_LOGI("Using host (stdlib) for storage.");
+     // Maybe we should just check if RG_STORAGE_ROOT exists?
+     error_code = 0;
++#ifdef RG_TARGET_ESPRESSO
++    // It does without a card too
++    char line[200];
++    FILE *mounts = fopen("/proc/mounts", "r");
++    for (error_code = -1; mounts && error_code && fgets(line, sizeof(line), mounts);)
++        error_code = strstr(line, " " RG_STORAGE_ROOT " ") ? 0 : -1;
++    if (mounts)
++        fclose(mounts);
++#endif
+ 
+ #endif
+ 
+@@ -235,6 +244,9 @@ void rg_storage_commit(void)
+     if (!disk_mounted)
+         return;
+     // flush buffers();
++#ifdef RG_TARGET_ESPRESSO
++    sync();
++#endif
+ }
+ 
+ bool rg_storage_mkdir(const char *dir)
+diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
+index 9f077a6..2974927 100644
+--- a/components/retro-go/rg_system.c
++++ b/components/retro-go/rg_system.c
+@@ -19,6 +19,12 @@
+ #include <esp_timer.h>
+ #include <esp_sleep.h>
+ #include <driver/gpio.h>
++#elif defined(RG_TARGET_ESPRESSO)
++#include <espresso.h>
++#include <errno.h>
++#include <spawn.h>
++#include <sys/wait.h>
++#include <unistd.h>
+ #else
+ #include <SDL2/SDL.h>
+ #include <SDL2/SDL_mutex.h>
+@@ -56,6 +62,8 @@ struct rg_task_s
+ #ifdef ESP_PLATFORM
+     QueueHandle_t queue;
+     TaskHandle_t handle;
++#elif defined(RG_TARGET_ESPRESSO)
++    int handle; // There are none but the main one
+ #else
+     rg_task_msg_t msg;
+     int msgWaiting;
+@@ -448,10 +456,15 @@ rg_app_t *rg_system_init(int sampleRate, const rg_handlers_t *handlers, void *_u
+     tasks[0] = (rg_task_t){.handle = SDL_ThreadID(), .name = "main"};
+ #endif
+ 
++#ifndef RG_TARGET_ESPRESSO
+     printf("\n========================================================\n");
+     printf("%s %s (%s)\n", app.name, app.version, app.buildDate);
+     printf(" built for: %s. type: %s\n", RG_TARGET_NAME, app.isRelease ? "release" : "dev");
+     printf("========================================================\n\n");
++#else
++    // It is the user's shell that this would be written to
++    app.logLevel = getenv("LAUNCHER_LOG") ? RG_LOG_INFO : RG_LOG_ERROR;
++#endif
+ 
+ #ifdef RG_I2C_GPIO_DRIVER
+     rg_i2c_init();
+@@ -509,7 +522,7 @@ rg_app_t *rg_system_init(int sampleRate, const rg_handlers_t *handlers, void *_u
+     rg_gui_draw_hourglass();
+     rg_audio_init(sampleRate);
+ 
+-    rg_system_set_timezone(rg_settings_get_string(NS_GLOBAL, SETTING_TIMEZONE, "EST+5"));
++    rg_system_set_timezone(rg_settings_get_string(NS_GLOBAL, SETTING_TIMEZONE, RG_TIMEZONE_DEFAULT));
+     rg_system_load_time();
+ 
+     // Do these last to not interfere with panic handling above
+@@ -528,7 +541,9 @@ rg_app_t *rg_system_init(int sampleRate, const rg_handlers_t *handlers, void *_u
+     if (app.bootFlags & RG_BOOT_ONCE)
+         update_boot_config(RG_APP_LAUNCHER, NULL, NULL, 0);
+ 
++#ifndef RG_TARGET_ESPRESSO
+     rg_task_create("rg_sysmon", &system_monitor_task, NULL, 3 * 1024, RG_TASK_PRIORITY_5, -1);
++#endif
+     app.initialized = true;
+ 
+     update_memory_statistics();
+@@ -552,7 +567,7 @@ static void task_wrapper(void *arg)
+     memset(task, 0, sizeof(rg_task_t));
+     vTaskDelete(NULL);
+ }
+-#else
++#elif defined(RG_TARGET_SDL2)
+ static int task_wrapper(void *arg)
+ {
+     rg_task_t *task = arg;
+@@ -618,6 +633,8 @@ rg_task_t *rg_task_current(void)
+     TaskHandle_t handle = xTaskGetCurrentTaskHandle();
+ #elif defined(RG_TARGET_SDL2)
+     SDL_threadID handle = SDL_ThreadID();
++#else
++    int handle = 0;
+ #endif
+     for (size_t i = 0; i < RG_COUNT(tasks); ++i)
+     {
+@@ -700,6 +717,9 @@ void rg_task_delay(uint32_t ms)
+ #elif defined(RG_TARGET_SDL2)
+     SDL_PumpEvents();
+     SDL_Delay(ms);
++#elif defined(RG_TARGET_ESPRESSO)
++    rg_display_flush();
++    sleep_ms(ms);
+ #endif
+ }
+ 
+@@ -718,6 +738,8 @@ rg_mutex_t *rg_mutex_create(void)
+     return (rg_mutex_t *)xSemaphoreCreateMutex();
+ #elif defined(RG_TARGET_SDL2)
+     return (rg_mutex_t *)SDL_CreateMutex();
++#else
++    return (rg_mutex_t *)&app; // There is nobody to exclude
+ #endif
+ }
+ 
+@@ -738,6 +760,8 @@ bool rg_mutex_give(rg_mutex_t *mutex)
+     return xSemaphoreGive((QueueHandle_t)mutex) == pdPASS;
+ #elif defined(RG_TARGET_SDL2)
+     return SDL_UnlockMutex((SDL_mutex *)mutex) == 0;
++#else
++    return true;
+ #endif
+ }
+ 
+@@ -749,6 +773,8 @@ bool rg_mutex_take(rg_mutex_t *mutex, int timeoutMS)
+     return xSemaphoreTake((QueueHandle_t)mutex, timeout) == pdPASS;
+ #elif defined(RG_TARGET_SDL2)
+     return SDL_LockMutex((SDL_mutex *)mutex) == 0;
++#else
++    return true;
+ #endif
+ }
+ 
+@@ -794,7 +820,7 @@ void rg_system_save_time(void)
+ void rg_system_set_timezone(const char *TZ)
+ {
+     rg_settings_set_string(NS_GLOBAL, SETTING_TIMEZONE, TZ);
+-#ifdef ESP_PLATFORM
++#if defined(ESP_PLATFORM) || defined(RG_TARGET_ESPRESSO)
+     setenv("TZ", TZ, 1);
+     tzset();
+ #endif
+@@ -844,6 +870,8 @@ IRAM_ATTR int64_t rg_system_timer(void)
+     return esp_timer_get_time();
+ #elif defined(RG_TARGET_SDL2)
+     return (SDL_GetPerformanceCounter() * 1000000.f) / SDL_GetPerformanceFrequency();
++#elif defined(RG_TARGET_ESPRESSO)
++    return uptime_ms() * 1000LL;
+ #endif
+ }
+ 
+@@ -922,6 +950,45 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
+     RG_PANIC("Failed to switch app!");
+ }
+ 
++#ifdef RG_TARGET_ESPRESSO
++static bool find_program(const char *name, char *path)
++{
++    static const char *const places[] = {"/bin", RG_STORAGE_ROOT "/bin"};
++    for (size_t i = 0; i < RG_COUNT(places); ++i)
++    {
++        snprintf(path, RG_PATH_MAX, "%s/%s", places[i], name);
++        if (access(path, X_OK) == 0)
++            return true;
++    }
++    return false;
++}
++
++int rg_system_run(const char *name, const char *args)
++{
++    extern char **environ;
++    char path[RG_PATH_MAX];
++    char *const argv[] = {(char *)name, (char *)args, NULL};
++    int status = 0, error = ENOENT;
++    pid_t child;
++
++    RG_LOGI("Running %s %s", name, args);
++    rg_settings_commit();
++    rg_storage_commit();
++    rg_input_deinit();
++    rg_display_lend();
++    if (find_program(name, path))
++        error = posix_spawn(&child, path, NULL, NULL, argv, environ);
++    if (!error && waitpid(child, &status, 0) != child)
++        error = errno;
++    rg_display_take_back();
++    rg_input_init();
++    rg_input_wait_for_key(RG_KEY_ALL, false, 1000);
++    if (error)
++        rg_gui_alert(name, strerror(error));
++    return error ? -1 : WEXITSTATUS(status);
++}
++#endif
++
+ bool rg_system_have_app(const char *app)
+ {
+ #if defined(ESP_PLATFORM)
+@@ -930,6 +997,9 @@ bool rg_system_have_app(const char *app)
+     char exe[strlen(app) + 5];
+     sprintf(exe, "%s.exe", app);
+     return rg_storage_stat(app).is_file || rg_storage_stat(exe).is_file;
++#elif defined(RG_TARGET_ESPRESSO)
++    char path[RG_PATH_MAX];
++    return find_program(app, path);
+ #else
+     return true;
+ #endif
+@@ -979,6 +1049,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
+ 
+     if (level <= app.logLevel)
+     {
++    #ifdef RG_TARGET_ESPRESSO
++        fputc('\r', stdout); // The console is raw while the launcher has it
++    #endif
+     #if RG_LOG_COLORS
+         if (level >= 0 && level < RG_LOG_MAX)
+         {
+diff --git a/components/retro-go/rg_system.h b/components/retro-go/rg_system.h
+index 7810e65..5806770 100644
+--- a/components/retro-go/rg_system.h
++++ b/components/retro-go/rg_system.h
+@@ -219,6 +219,9 @@ void rg_system_restart(void) __attribute__((noreturn));
+ void rg_system_exit(void) __attribute__((noreturn));
+ void rg_system_switch_app(const char *part, const char *name, const char *args, uint32_t flags) __attribute__((noreturn));
+ bool rg_system_have_app(const char *app);
++#ifdef RG_TARGET_ESPRESSO
++int rg_system_run(const char *app, const char *args); // Returns when it ends, with its exit status
++#endif
+ void rg_system_set_indicator(rg_indicator_t indicator, bool on);
+ bool rg_system_get_indicator(rg_indicator_t indicator);
+ void rg_system_set_indicator_mask(rg_indicator_t indicator, bool on);
+diff --git a/launcher/main/applications.c b/launcher/main/applications.c
+index 6af4768..caaa4d2 100644
+--- a/launcher/main/applications.c
++++ b/launcher/main/applications.c
+@@ -143,7 +143,14 @@ static void application_start(retro_file_t *file, int load_state)
+         flags |= (load_state << 4) & RG_BOOT_SLOT_MASK;
+     }
+     bookmark_add(BOOK_TYPE_RECENT, file); // This could relocate *file, but we no longer need it
++#ifdef RG_TARGET_ESPRESSO
++    rg_system_run(part, path);
++    free(part);
++    free(name);
++    free(path);
++#else
+     rg_system_switch_app(part, name, path, flags);
++#endif
+ }
+ 
+ static uint32_t crc_read_file(retro_file_t *file, bool interactive)
+@@ -662,6 +669,10 @@ static void application(const char *desc, const char *name, const char *exts, co
+ {
+     RG_ASSERT_ARG(desc && name && exts && part);
+ 
++#ifdef RG_TARGET_ESPRESSO
++    part = name; // A program for each system, which is given the game's path
++#endif
++
+     if (!rg_system_have_app(part))
+     {
+         RG_LOGI("Application '%s' (%s) not present, skipping", desc, part);
+diff --git a/launcher/main/main.c b/launcher/main/main.c
+index c857b85..58e3c51 100644
+--- a/launcher/main/main.c
++++ b/launcher/main/main.c
+@@ -13,8 +13,10 @@
+ #include "bookmarks.h"
+ #include "browser.h"
+ #include "gui.h"
++#ifdef RG_ENABLE_NETWORKING
+ #include "webui.h"
+ #include "updater.h"
++#endif
+ 
+ static rg_app_t *app;
+ 
+@@ -130,6 +132,17 @@ static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t eve
+     return RG_DIALOG_VOID;
+ }
+ 
++#ifdef RG_TARGET_ESPRESSO
++static rg_gui_event_t quit_cb(rg_gui_option_t *option, rg_gui_event_t event)
++{
++    if (event == RG_DIALOG_ENTER)
++    {
++        gui_save_config();
++        rg_system_shutdown();
++    }
++    return RG_DIALOG_VOID;
++}
++#else
+ static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t event)
+ {
+     const char *modes[] = {_("Last game"), _("Launcher")};
+@@ -143,6 +156,7 @@ static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t eve
+     strcpy(option->value, modes[gui.startup_mode % (max + 1)]);
+     return RG_DIALOG_VOID;
+ }
++#endif
+ 
+ #ifdef RG_ENABLE_NETWORKING
+ static rg_gui_event_t updater_cb(rg_gui_option_t *option, rg_gui_event_t event)
+@@ -367,6 +381,12 @@ static void retro_loop(void)
+         {
+             rg_task_delay(10);
+         }
++#ifdef RG_TARGET_ESPRESSO
++        else
++        {
++            rg_task_delay(10); // Other programs run on the same processor
++        }
++#endif
+     }
+ }
+ 
+@@ -423,7 +443,9 @@ static void options_handler(rg_gui_option_t *dest)
+         #ifdef RG_ENABLE_NETWORKING
+         {0, _("File server"),  "-", RG_DIALOG_FLAG_NORMAL, &webui_switch_cb},
+         #endif
++        #ifndef RG_TARGET_ESPRESSO
+         {0, _("Startup app"),  "-", RG_DIALOG_FLAG_NORMAL, &startup_app_cb},
++        #endif
+         RG_DIALOG_END,
+     };
+     memcpy(dest, options, sizeof(options));
+@@ -435,6 +457,9 @@ static void about_handler(rg_gui_option_t *dest)
+     #if defined(RG_ENABLE_NETWORKING) && RG_UPDATER_ENABLE
+     *dest++ = (rg_gui_option_t){0, _("Check for updates"), NULL, RG_DIALOG_FLAG_NORMAL, &updater_cb};
+     #endif
++    #ifdef RG_TARGET_ESPRESSO
++    *dest++ = (rg_gui_option_t){0, _("Quit"), NULL, RG_DIALOG_FLAG_NORMAL, &quit_cb};
++    #endif
+     *dest++ = (rg_gui_option_t)RG_DIALOG_END;
+ }
+ 

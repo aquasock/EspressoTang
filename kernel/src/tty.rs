@@ -19,6 +19,8 @@ const TC_WINSIZE: u32 = 0x7002;
 const TC_ISATTY: u32 = 0x7004;
 const TC_SETPGRP: u32 = 0x7006;
 const TC_GETPGRP: u32 = 0x7007;
+/// Linux's number; the count is the result.
+const FIONREAD: u32 = 0x541b;
 
 const CTRL_C: u8 = 0x03;
 const CTRL_D: u8 = 0x04;
@@ -256,6 +258,10 @@ impl Inode for Console {
             TC_ISATTY => return Ok(1),
             TC_SETPGRP => set_foreground(arg as u32),
             TC_GETPGRP => return Ok(TTY.lock().foreground as usize),
+            FIONREAD => {
+                poll();
+                return Ok(TTY.lock().input.len());
+            }
             _ => return Err(KError::NotSupported),
         }
         Ok(0)

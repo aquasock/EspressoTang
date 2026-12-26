@@ -213,8 +213,27 @@ what was said meanwhile. `fbtest` shows a test picture until HOME or Ctrl-C.
 
 Programs in C are in `userland/c`, a file each, and get newlib from the RISC-V GCC in
 the Tang-Build checkout beside this one; `espresso.h` has the screen, the gamepads and the
-clock. What they are linked with is under GPL-2.0-or-later or freer, so that a program
+clock, and directories and starting other programs are as on Unix. What they are linked with is under GPL-2.0-or-later or freer, so that a program
 under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick of the kernel.
+
+`launcher` is [retro-go](https://github.com/ducalex/retro-go)'s, for choosing a game with a
+gamepad: a tab for each system there is a program for, favourites and what was played
+last. Games go into `/sd/roms/nes`, in folders if you like, and may be zipped; a cover is a
+PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size. Choosing
+one runs `nes GAME`, which for now only says which game it was given, and the launcher
+comes back at the same place. Its settings and lists are in `/sd/retro-go`.
+
+| pad | keyboard or USB console | |
+|---|---|---|
+| cross or left stick | arrows | move; left and right go a page |
+| A | Enter | open, choose |
+| B | Esc or Backspace | back |
+| - and + | Shift-Tab and Tab | the tabs |
+| HOME | m | about, and Quit |
+| ZL or ZR | o | options |
+
+`make` gets retro-go from GitHub the first time; `userland/launcher` has only what is
+changed for this system. `LAUNCHER_LOG=1`, exported, has it say what it does.
 
 These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_test`,
 `i2c_test`, `listen_test`, `line_test` and `starts_test` go over SSH instead. The key is
@@ -223,7 +242,7 @@ These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_te
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on the
 board in about a minute. `tools/sd_test.py` tests the SD card driver, with the test
 files on the card; it writes only to free sectors and puts them back.
-`tools/fb_test.py` tests `/dev/fb` and the C library.
+`tools/fb_test.py` tests `/dev/fb` and the C library, and `tools/launcher_test.py` the launcher.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
 to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and
 `fsck.fat`, with power cuts in the middle of writes. `tools/i2c_test.py` tests the
@@ -260,5 +279,6 @@ and reference records. `.ai/bootstrap.md` says how to read it.
 
 ## Licence
 
-GPL-3.0-or-later, and GPL-2.0-or-later in `userland/c`; see `LICENSE` and `THIRD_PARTY.md`. The code in `bl616/` may also
+GPL-3.0-or-later, GPL-2.0-or-later in `userland/c`, and GPL-2.0-only for the launcher, a
+separate program: `userland/launcher/COPYING`. See `LICENSE` and `THIRD_PARTY.md`. The code in `bl616/` may also
 be linked with Bouffalo's closed libraries: `bl616/LICENSE-EXCEPTION`.

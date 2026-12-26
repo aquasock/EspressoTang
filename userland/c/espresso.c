@@ -3,19 +3,24 @@
 // kernel/src/syscall/table.rs, and the screen's kernel/src/screen/fb.rs.
 #include "espresso.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <spawn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/times.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 enum {
-    READ = 0, WRITE = 1, OPEN = 2, CLOSE = 3, IOCTL = 4, EXIT = 5, SEEK = 8,
-    MKDIR = 9, UNLINK = 10, UPTIME = 12, KILL = 16, TIME = 23, GETPID = 32,
-    STAT = 34, RENAME = 38, SLEEP = 50, HEAP = 51,
+    READ = 0, WRITE = 1, OPEN = 2, CLOSE = 3, IOCTL = 4, EXIT = 5, SPAWN = 6,
+    WAIT = 7, SEEK = 8, MKDIR = 9, UNLINK = 10, READDIR = 11, UPTIME = 12,
+    KILL = 16, TIME = 23, GETPID = 32, STAT = 34, RENAME = 38, SLEEP = 50,
+    HEAP = 51, SYNC = 52,
 };
 
 static char *none[] = { NULL };
@@ -115,14 +120,125 @@ int _stat(const char *path, struct stat *to)
     return 0;
 }
 
-// Terminals answer TIOCGWINSZ, as kernel/src/tty.rs has it.
+int access(const char *path, int mode)
+{
+    struct stat is;
+    (void)mode;
+    return _stat(path, &is);
+}
+
+int rmdir(const char *path)
+{
+    struct stat is;
+    if (_stat(path, &is) < 0)
+        return -1;
+    if (!S_ISDIR(is.st_mode)) {
+        errno = ENOTDIR;
+        return -1;
+    }
+    return _unlink(path);
+}
+
+void sync(void) { call(SYNC, 0, 0, 0, 0); }
+
+// The kernel gives a directory's entries all at once, as many as fit: eight
+// bytes of inode, one of kind, two of the name's length, and the name.
+enum { ENTRY = 8 + 1 + 2, LONGEST = ENTRY + 255 };
+
+struct DIR {
+    struct dirent entry;
+    long at, end;
+    uint8_t data[];
+};
+
+DIR *opendir(const char *path)
+{
+    for (long size = 4096;; size *= 4) {
+        DIR *dir = malloc(sizeof *dir + size);
+        if (!dir)
+            return NULL;
+        dir->at = 0;
+        dir->end = checked(call(READDIR, (long)path, strlen(path), (long)dir->data, size));
+        if (dir->end >= 0 && size - dir->end > LONGEST)
+            return dir;
+        const int why = errno;
+        const bool failed = dir->end < 0;
+        free(dir);
+        errno = why;
+        if (failed)
+            return NULL;
+    }
+}
+
+struct dirent *readdir(DIR *dir)
+{
+    if (dir->at >= dir->end)
+        return NULL;
+    const uint8_t *from = dir->data + dir->at;
+    const unsigned length = from[9] | from[10] << 8;
+    const unsigned kept = length < sizeof dir->entry.d_name ? length : sizeof dir->entry.d_name - 1;
+    uint32_t ino;
+    memcpy(&ino, from, sizeof ino);
+    dir->entry.d_ino = ino;
+    dir->entry.d_type = from[8];
+    memcpy(dir->entry.d_name, from + ENTRY, kept);
+    dir->entry.d_name[kept] = 0;
+    dir->at += ENTRY + length;
+    return &dir->entry;
+}
+
+int closedir(DIR *dir)
+{
+    free(dir);
+    return 0;
+}
+
+// Without the actions and attributes POSIX has.
+int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
+                const posix_spawnattr_t *attributes, char *const argv[], char *const envp[])
+{
+    if (actions || attributes)
+        return EINVAL;
+    const int before = errno;
+    const long got = checked(call(SPAWN, (long)path, strlen(path), (long)argv, (long)envp));
+    const int why = errno;
+    errno = before;
+    if (got < 0)
+        return why;
+    if (pid)
+        *pid = got;
+    return 0;
+}
+
+// The kernel's status is the exit status itself, but for a stopped child.
+pid_t waitpid(pid_t pid, int *status, int options)
+{
+    int got = 0;
+    const long child = checked(call(WAIT, (long)&got, options, pid > 0 ? pid : 0, 0));
+    if (child < 0 && errno == ENOENT)
+        errno = ECHILD;
+    if (child > 0 && status)
+        *status = (options & WUNTRACED) && WIFSTOPPED(got) && got >> 8 ? got : (got & 0xff) << 8;
+    return child;
+}
+
+// Its requests: kernel/src/tty.rs.
+enum { TC_RAW = 0x7001, TC_ISATTY = 0x7004, FIONREAD = 0x541b };
+
 int _isatty(int fd)
 {
-    uint16_t size[4];
-    if (call(IOCTL, fd, 0x5413, (long)size, 0) >= 0)
+    if (call(IOCTL, fd, TC_ISATTY, 0, 0) == 1)
         return 1;
     errno = ENOTTY;
     return 0;
+}
+
+bool console_raw(bool raw) { return checked(call(IOCTL, 0, TC_RAW, raw, 0)) >= 0; }
+
+int console_typed(void)
+{
+    const long typed = call(IOCTL, 0, FIONREAD, 0, 0);
+    return typed > 0 ? typed : 0;
 }
 
 // The kernel has no call for this. The library asks to choose a buffer's size.

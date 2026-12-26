@@ -17,10 +17,11 @@ all: userland
 # Every program goes into the kernel's image, for init to put in /bin.
 userland:
 	cd userland && cargo build --release --locked
-	rm -rf build/bin build/c/bin && mkdir -p build/bin
+	rm -rf build/bin build/c/bin build/launcher/bin && mkdir -p build/bin
 	cp $(APPS:%=userland/target/$(TARGET)/%) build/bin/
 	$(MAKE) -C userland/c
-	cp build/c/bin/* build/bin/
+	$(MAKE) -C userland/launcher
+	cp build/c/bin/* build/launcher/bin/launcher build/bin/
 	python3 tools/check_image.py build/bin/* | tail -n 3
 
 # The board in one-wire mode, a core loaded.

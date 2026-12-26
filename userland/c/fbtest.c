@@ -5,13 +5,16 @@
 //                       square; its buttons change the square's colour.
 //   fbtest libc         try the C library under it, with files on the card in /root
 //   fbtest crash        have the screen and go wrong
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -177,6 +180,26 @@ static int try_library(void)
     const unsigned slept = uptime_ms() - before;
     const uint32_t took = microseconds() - us;
     check("time", slept >= 40 && slept < 100 && took > 40000 && took < 100000);
+
+    int programs = 0, itself = 0;
+    DIR *dir = opendir("/bin");
+    for (struct dirent *entry; dir && (entry = readdir(dir));) {
+        programs += entry->d_type == DT_REG;
+        itself += !strcmp(entry->d_name, "fbtest");
+    }
+    check("directories", dir && !closedir(dir) && programs > 50 && itself == 1);
+    check("no directory", !opendir("/none") && errno == ENOENT);
+    check("access and rmdir", !access("/bin/sh", X_OK) && access("/none", F_OK) && rmdir("/bin/sh") && errno == ENOTDIR);
+
+    extern char **environ;
+    char *const words[] = { "sh", "-c", "exit 7", NULL };
+    int status = 0;
+    pid_t child;
+    ok = !posix_spawn(&child, "/bin/sh", NULL, NULL, words, environ) && waitpid(child, &status, 0) == child;
+    check("run a program", ok && WIFEXITED(status) && WEXITSTATUS(status) == 7);
+    ok = posix_spawn(&child, "/none", NULL, NULL, words, environ) == ENOENT;
+    check("no program, no child", ok && waitpid(-1, &status, 0) == -1 && errno == ECHILD);
+    check("the console", isatty(0) && isatty(1) && console_typed() == 0);
     return failed;
 }
 

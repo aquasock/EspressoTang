@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Test the launcher on the board, by the keys it takes from the console.
+
+    tools/launcher_test.py [--kernel ELF]
+
+Loads ELF first if given, else uses the kernel that is running. Needs a card
+and nobody at the gamepads. It puts a game of its own on the card and takes it,
+and what the launcher noted about it, away again. What is on the screen is for a
+person to see. The last lines are the verdicts. Half a minute.
+"""
+import argparse
+import re
+import sys
+import time
+
+import one_wire
+
+GAME = "/sd/roms/nes/ launcher test.nes"     # the first in the list
+CONFIG = "/sd/retro-go/config"
+UP, ENTER, MENU = b"\x1b[A", b"\r", b"m"
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok), detail))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--kernel")
+    args = parser.parse_args()
+    if args.kernel and one_wire.boot([args.kernel, "--run", "true"]):
+        return 1
+    ser = one_wire.open_port(timeout=0.02)
+    sh = one_wire.Shell(ser)
+    ser.write(b"\x15\r")
+    sh.wait(one_wire.PROMPT, 5)
+
+    def keys(*typed, wait=0.4):
+        for key in typed:
+            ser.write(key)
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                sh.read()
+
+    def start():
+        sh.start("launcher")
+        keys(b"", wait=2)
+
+    def used():
+        return int(re.search(r"heap +\d+ +(\d+)", sh.run("free")[1])[1])
+
+    # A card without what the launcher keeps, but for what is put back at the end.
+    kept = sh.run(f"test -e {CONFIG}")[0] == 0
+    if kept:
+        sh.run(f"mv {CONFIG} {CONFIG}.kept")
+    try:
+        sh.run(f"mkdir -p /sd/roms/nes; echo nothing > '{GAME}'")
+
+        start()
+        keys(ENTER)                         # into the first tab
+        keys(ENTER, wait=0.8)               # the game's menu, at New game
+        ser.write(ENTER)
+        try:
+            text = sh.wait(rb"bytes\r?\n", 5)
+        except OSError as problem:
+            text = str(problem)
+        check("starts the game's program", f"nes: {GAME}, 8 bytes" in text, text)
+        keys(b"", wait=6)                   # it ends by itself
+        keys(ENTER, wait=0.8)               # the same game's menu again
+        ser.write(ENTER)
+        try:
+            text = sh.wait(rb"bytes\r?\n", 5)
+        except OSError as problem:
+            text = str(problem)
+        check("comes back to the same game", f"nes: {GAME}, 8 bytes" in text, text)
+        keys(b"", wait=6)
+
+        keys(MENU, wait=0.8)
+        keys(UP, UP, UP, UP, UP)            # over the top, to Quit at the end
+        ser.write(ENTER)
+        try:
+            status, text = sh.finish(5)
+        except OSError as problem:
+            status, text = None, str(problem)
+            ser.write(b"\x03")
+        check("quits", status == 0, f"{status} {text}")
+        text = sh.run(f"cat {CONFIG}/recent.txt")[1]
+        check("notes what was played, once", text.count(GAME) == 1, text)
+
+        before = used()
+        for _ in range(2):
+            start()
+            ser.write(b"\x03")
+            status, text = sh.finish(5)
+        check("Ctrl-C ends it", status not in (0, 1), f"{status} {text}")
+        after = used()
+        check("and nothing is left in memory", after - before < 64, f"{before} {after}")
+
+        sh.run("fbtest 5 > /tmp/first &")
+        time.sleep(1)
+        status, text = sh.run("launcher", 10)
+        check("says when the screen is taken", status == 1 and "busy" in text.lower(), f"{status} {text}")
+        time.sleep(5)
+        sh.run("rm /tmp/first")
+        check("nes without a game", sh.run("nes /none")[0] == 1 and sh.run("nes")[0] == 2)
+    finally:
+        sh.run(f"rm '{GAME}'")
+        sh.run(f"rm -r {CONFIG}")
+        if kept:
+            sh.run(f"mv {CONFIG}.kept {CONFIG}")
+        sh.run("sync")
+
+    print()
+    for name, ok, detail in results:
+        print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f": {detail!r}"))
+    good = sum(ok for _, ok, _ in results)
+    print(f"{good} of {len(results)} passed")
+    return good != len(results)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
