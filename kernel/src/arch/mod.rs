@@ -15,6 +15,8 @@ pub const PLMT: usize = 0xE600_0000;
 
 extern "C" {
     pub fn reboot_to_rom() -> !;
+    /// Put an image in this kernel's place and start it. `from` is above `to`.
+    pub fn start_image(from: *const u8, to: usize, len: usize, entry: usize) -> !;
     fn ecall_probe() -> u32;
     pub fn register_soak(stop: *const u32, seed: u32, loops: u32) -> u32;
 }
@@ -56,4 +58,12 @@ pub fn millis_since(start: u64) -> u64 {
 /// Registers an `ecall` did not bring back, as a mask; 0 is a pass.
 pub fn ecall_changes() -> u32 {
     unsafe { ecall_probe() }
+}
+
+/// Where kernels are loaded.
+pub fn kernel_base() -> usize {
+    extern "C" {
+        static __text_start: u8;
+    }
+    &raw const __text_start as usize
 }

@@ -21,6 +21,7 @@ mod ktest;
 mod link;
 mod net;
 mod random;
+mod restart;
 mod ring;
 mod scheduler;
 mod screen;
@@ -60,5 +61,5 @@ fn panic(info: &PanicInfo) -> ! {
     println!("\nKERNEL PANIC: {info}");
     println!("KERNEL STOPPED: back to the boot ROM");
     console::finish();
-    unsafe { arch::reboot_to_rom() }
+    restart::failed()
 }

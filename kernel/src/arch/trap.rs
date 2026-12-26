@@ -111,7 +111,7 @@ fn report(frame: &TrapFrame) -> ! {
     println!("  task {}", scheduler::current_for_report());
     println!("KERNEL STOPPED: back to the boot ROM");
     console::finish();
-    unsafe { arch::reboot_to_rom() }
+    crate::restart::failed()
 }
 
 #[no_mangle]
@@ -119,5 +119,5 @@ extern "C" fn double_fault(cause: u32, epc: u32, tval: u32) -> ! {
     println!("\nKERNEL DOUBLE FAULT: {} (mcause {:08x}) mepc {:08x} mtval {:08x}",
         cause_name(cause), cause, epc, tval);
     console::finish();
-    unsafe { arch::reboot_to_rom() }
+    crate::restart::failed()
 }

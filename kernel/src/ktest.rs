@@ -23,7 +23,7 @@ pub fn back_to_rom() -> ! {
     arch::interrupts::disable();
     println!("\nback to the boot ROM");
     console::finish();
-    unsafe { arch::reboot_to_rom() }
+    crate::restart::to_rom()
 }
 
 impl Device for KTest {

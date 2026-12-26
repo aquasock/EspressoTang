@@ -18,6 +18,7 @@ KEEP = "/sd/test/kernels"
 
 
 def main():
+    one_wire.usb_only("it loads the FPGA")
     core = sys.argv[1]
     results = []
 

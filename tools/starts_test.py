@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Test the record of starts, /sd/starts.txt: tools/starts_test.py [--kernel ELF]
 
-Starts the kernel eight times from the PC, with the file good, missing, damaged,
+Starts the kernel eight times, with the file good, missing, damaged,
 too long and a directory. The card's own file is put back at the end.
 """
 import argparse

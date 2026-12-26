@@ -103,10 +103,17 @@ def main():
             rows, (x, y) = expect(prompt, text, pos)
             # A line longer than what is left of the screen scrolls it.
             top = min(top, ROWS - len(rows))
-            got = board.rows()[top:]
-            cursor = min(board.screen.cursor.x, COLS - 1), board.screen.cursor.y
-            want = rows + [""] * (len(got) - len(rows))
-            if got != want or cursor != (x, top + y):
+            # Over Wi-Fi what is shown can come late.
+            end = time.monotonic() + (5 if one_wire.BOARD else 0)
+            while True:
+                got = board.rows()[top:]
+                cursor = min(board.screen.cursor.x, COLS - 1), board.screen.cursor.y
+                want = rows + [""] * (len(got) - len(rows))
+                right = got == want and cursor == (x, top + y)
+                if right or time.monotonic() > end:
+                    break
+                board.keys(b"")
+            if not right:
                 bad += 1
                 if bad < 4:
                     print(f"{name}: cursor {cursor} for {(x, top + y)}\n  got  {got[:4]}\n  want {want[:4]}\n"

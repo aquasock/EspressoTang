@@ -16,6 +16,7 @@ import one_wire
 
 
 def main():
+    one_wire.usb_only("it breaks the settings that logging in needs")
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", default="target/riscv32imc-unknown-none-elf/release/espressotang")
     args = parser.parse_args()

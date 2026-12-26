@@ -48,6 +48,14 @@ BL616_GLOB = "/dev/serial/by-id/usb-EspressoTang_BL616_*-if00"
 VID, PID, CHANNEL_B = 0x0403, 0x6010, 2
 FRACTION = (0, 3, 2, 4, 1, 5, 6, 7)     # FTDI's code for each eighth
 REAL_SERIAL = serial.Serial
+# The address of a board to use over Wi-Fi instead: over_ssh.py.
+BOARD = os.environ.get("BOARD")
+
+
+def usb_only(why):
+    """For a tool that cannot do without the cable."""
+    if BOARD:
+        sys.exit(f"this needs the USB cable, not BOARD: {why}")
 
 
 def find_port():
@@ -90,6 +98,9 @@ def set_rate(baud):
 
 
 def open_port(port=None, baud=BAUD, **kwargs):
+    if BOARD:
+        import over_ssh
+        return over_ssh.Port(BOARD)
     # Exclusive: two readers would each get some of the bytes.
     ser = REAL_SERIAL(port or find_port(), 2_000_000, exclusive=True, **kwargs)
     time.sleep(0.05)
@@ -217,6 +228,11 @@ def boot(argv):
     parser.add_argument("--run", action="append", default=[], metavar="COMMAND")
     parser.add_argument("--seconds", type=float)
     args = parser.parse_args(argv)
+    if BOARD:
+        import over_ssh
+        if args.run != ["true"]:
+            usb_only("only the tests' restarts go over Wi-Fi")
+        return over_ssh.boot(BOARD, args.elf)
     load = loader()
     ser = open_port(timeout=0.05)
     board = load.Board(ser)
@@ -248,6 +264,8 @@ def boot(argv):
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in ("listen", "run", "boot", "start", "console"):
         sys.exit(__doc__)
+    if sys.argv[1] != "boot":
+        usb_only("ssh is the console over Wi-Fi")
     if sys.argv[1] == "listen":
         end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 5)
         with open_port(timeout=0.1) as ser:

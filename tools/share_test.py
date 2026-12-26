@@ -21,6 +21,7 @@ def check(name, ok, detail=""):
 
 
 def main():
+    one_wire.usb_only("it compares what two users of the console see")
     ser = one_wire.open_port(timeout=0.05)
     sh = one_wire.Shell(ser)
     ser.write(b"\x15\r")

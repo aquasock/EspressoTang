@@ -134,6 +134,51 @@ reboot_to_rom:
 	li	t0, BOOT_ROM
 	jr	t0
 
+	/* start_image(from a0, to a1, length a2, entry a3): the image takes the place
+	 * of this code, so what copies it runs in the block RAM, where the stack
+	 * of the start was. It uses no stack. The image starts as from the ROM,
+	 * with nothing of it left in the D-cache. */
+	.globl	start_image
+start_image:
+	csrci	mstatus, 8
+	csrw	mie, zero
+	li	t0, PLMT
+	li	t1, -1
+	sw	t1, 12(t0)
+	sw	t1, 8(t0)
+	add	a2, a1, a2
+	la	t0, mover
+	la	t1, mover_end
+	la	t2, __trap_stack_top
+	mv	a4, t2
+1:	lw	t3, 0(t0)
+	sw	t3, 0(t2)
+	addi	t0, t0, 4
+	addi	t2, t2, 4
+	bltu	t0, t1, 1b
+	li	t0, L1D_WBINVAL_ALL
+	csrw	MCCTLCOMMAND, t0
+	fence.i
+	jr	a4
+
+	.balign	4
+	.option push
+	.option norvc
+mover:
+1:	lw	t0, 0(a0)
+	sw	t0, 0(a1)
+	addi	a0, a0, 4
+	addi	a1, a1, 4
+	bltu	a1, a2, 1b
+	li	t0, L1D_WBINVAL_ALL
+	csrw	MCCTLCOMMAND, t0
+	li	t0, 3
+	csrc	MCACHE_CTL, t0
+	fence.i
+	jr	a3
+	.option pop
+mover_end:
+
 	/* u32 ecall_probe(void): load every register but x0, sp, gp and tp with
 	 * a value of its own, ecall, and return a mask of those that changed.
 	 * a7 = -1 is the call the handler answers by returning unchanged. */

@@ -24,6 +24,7 @@ import threading
 import time
 
 import one_wire
+from over_ssh import Client
 
 results = []
 
@@ -32,41 +33,8 @@ def check(name, ok, detail=""):
     results.append((name, bool(ok), detail))
 
 
-class Client:
-    """ssh, with what one_wire.Shell needs of a serial port."""
-
-    def __init__(self, where, key, known, *options):
-        self.process = subprocess.Popen(
-            ["ssh", "-F", "none", "-tt", "-i", key, "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
-             "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}",
-             *options, f"root@{where}"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-        self.in_waiting = 65536
-
-    def read(self, _):
-        out = self.process.stdout
-        if not select.select([out], [], [], 0.05)[0]:
-            return b""
-        data = os.read(out.fileno(), 65536)
-        if not data:
-            time.sleep(0.05)
-        return data
-
-    def write(self, data):
-        self.process.stdin.write(data)
-
-    def ends(self, seconds=5):
-        """Its status and what it said to the user."""
-        try:
-            self.process.stdin.close()
-            said = self.process.stderr.read().decode()
-            return self.process.wait(seconds), said
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            return None, ""
-
-
 def main():
+    one_wire.usb_only("it compares what SSH and USB show")
     parser = argparse.ArgumentParser()
     parser.add_argument("--key", default=os.path.expanduser("~/.ssh/espressotang"))
     key = parser.parse_args().key

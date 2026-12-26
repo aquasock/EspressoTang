@@ -81,6 +81,17 @@ built and has it write itself there, keeping the last one as `kernel.old`; or co
 `build/kernel.bin` to the card on a PC. After a kernel has run, a crash included,
 the ROM waits for the PC. `tools/load_core.sh --hold` makes it wait from the start.
 
+`restart` on the board starts the card's kernel again, as a power-up does. `restart FILE`
+tries another one, once: if it crashes, the card's kernel is started again, and if it
+hangs, a power cycle does that. A damaged file is refused. Only root can.
+
+In Wi-Fi mode and with the SSH key below, `make install BOARD=ADDRESS` needs no USB cable.
+It sends the kernel to the card as `kernel.new`, tries it, and makes it `kernel.bin` only
+when the board is back on the network running it. That takes about half a minute. The file
+goes over the network as it is, not encrypted, and its hash is checked over SSH. The PC's
+firewall must let the board connect to it. The core and the BL616's firmware still need
+the cable.
+
 `make run` loads the kernel from the PC, whatever is running, and stays as the
 console. `make console` joins a kernel that is already running. Ctrl-] leaves;
 Ctrl-\ three times sends the board back to its boot ROM.
@@ -174,6 +185,10 @@ The screen shows what the USB console does: 90 columns by 35 lines at 1280x720, 
 the Lumen font at twice its size, with a margin of 10 pixels, colours and no history. A crash's last words
 stay on it. Programs are told its size, so a USB terminal of another width shows
 long lines being edited wrongly.
+
+These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_test`,
+`i2c_test`, `listen_test`, `line_test` and `starts_test` go over SSH instead. The key is
+`~/.ssh/espressotang`, or the one that `KEY` names.
 
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on the
 board in about a minute. `tools/sd_test.py` tests the SD card driver, with the test

@@ -3,6 +3,7 @@
 """Start a kernel from the PC, and have it put itself on the SD card.
 
     tools/install_kernel.py <kernel ELF>
+    BOARD=ADDRESS tools/install_kernel.py <kernel ELF>    over Wi-Fi, see over_ssh.py
 
 The boot ROM starts /sd/kernel.bin, or /sd/kernel.old if that is no good. The
 new file is checked before it takes the old one's place, so a power cut at any
@@ -13,6 +14,7 @@ import sys
 
 import kernel_file
 import one_wire
+import over_ssh
 
 
 def install(elf):
@@ -41,6 +43,6 @@ def install(elf):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    problem = install(sys.argv[1])
+    problem = over_ssh.install(one_wire.BOARD, sys.argv[1]) if one_wire.BOARD else install(sys.argv[1])
     print(f"\nFAIL: {problem}" if problem else "\ninstalled: the board starts this kernel from the card")
     sys.exit(problem is not None)

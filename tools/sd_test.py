@@ -43,6 +43,7 @@ class Card:
 
 
 def main():
+    one_wire.usb_only("it reads the card a sector at a time")
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", default="target/riscv32imc-unknown-none-elf/release/espressotang")
     parser.add_argument("--read-only", action="store_true")
