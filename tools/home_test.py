@@ -4,7 +4,7 @@
 
     tools/home_test.py [--kernel ELF]
 
-Starts the kernel five times, with settings changed, damaged and missing. The
+Starts the kernel six times, with settings changed, damaged and missing. The
 card's own hostname and profile are put back at the end.
 """
 import argparse
@@ -33,7 +33,8 @@ def main():
         if failed:
             raise OSError(f"no shell: {what}")
         first = one_wire.LAUNCHER.decode() in said.getvalue()
-        results.append((f"{what}: the launcher {'first' if launcher else 'not first'}", first == launcher, ""))
+        if launcher is not None:
+            results.append((f"{what}: the launcher {'first' if launcher else 'not first'}", first == launcher, ""))
         with one_wire.open_port(timeout=0.05) as ser:
             sh = one_wire.Shell(ser)
             for command, good, output in commands:
@@ -47,6 +48,9 @@ def main():
 
     keep, settings = "/sd/test/keep", "/sd/retro-go/config/launcher.json"
     try:
+        started("put aside",                    # the user's settings, which may have the launcher first
+                (f"mkdir -p /sd/retro-go/config; test -e {settings}.kept || mv {settings} {settings}.kept", None, ""),
+                launcher=None)
         started("fresh",
                 ("grep /sd /proc/mounts", True, "/sd fat32"),
                 ("grep root /proc/mounts", True, "fat32 /root fat32 rw"),
@@ -54,7 +58,6 @@ def main():
                 ("ls /sd", True, r"(?s)(?=.*\bbin\b)(?=.*\betc\b)(?=.*\broot\b)"),
                 ("cat /etc/hostname /etc/profile", True, r"\w"),
                 (f"mkdir {keep}", None, ""),
-                (f"mkdir -p /sd/retro-go/config; test -e {settings}.kept || mv {settings} {settings}.kept", None, ""),
                 (f"echo '{{\"ColorTheme\": 1, \"StartWithBoard\" : 1}}' > {settings}", True, ""),
                 (f"cp /etc/hostname {keep}/hostname; cp /etc/profile {keep}/profile", True, ""),
                 ("cd; pwd", True, "/root"),

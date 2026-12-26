@@ -127,7 +127,7 @@ index b17a2f7..670a808 100644
  void rg_display_force_redraw(void);
  void rg_display_submit(const rg_surface_t *update, uint32_t flags);
 diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
-index 1dec0e1..1ff7e68 100644
+index 1dec0e1..882d92c 100644
 --- a/components/retro-go/rg_gui.c
 +++ b/components/retro-go/rg_gui.c
 @@ -235,7 +235,11 @@ bool rg_gui_set_font(int index)
@@ -330,7 +330,19 @@ index 1dec0e1..1ff7e68 100644
  {
      const char utc_offsets[][10] = {"UTC-12:00", "UTC-11:00", "UTC-10:00", "UTC-09:00", "UTC-09:30", "UTC-08:00",
                                      "UTC-07:00", "UTC-06:00", "UTC-05:00", "UTC-04:00", "UTC-03:30", "UTC-03:00",
-@@ -2018,15 +2093,19 @@ void rg_gui_options_menu(void)
+@@ -1707,7 +1782,10 @@ static rg_gui_event_t theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
+     return RG_DIALOG_VOID;
+ }
+ 
+-static rg_gui_event_t language_cb(rg_gui_option_t *option, rg_gui_event_t event)
++#ifndef RG_TARGET_ESPRESSO
++static
++#endif
++rg_gui_event_t language_cb(rg_gui_option_t *option, rg_gui_event_t event)
+ {
+     int language_id = rg_localization_get_language_id();
+ 
+@@ -2018,16 +2096,20 @@ void rg_gui_options_menu(void)
          #if RG_SCREEN_BACKLIGHT
          {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
          #endif
@@ -346,10 +358,11 @@ index 1dec0e1..1ff7e68 100644
 +        #ifndef RG_TARGET_ESPRESSO // In Settings, General there
          {0, _("Show clock"),    "-", RG_DIALOG_FLAG_NORMAL, &show_clock_cb},
          {0, _("Timezone"),      "-", RG_DIALOG_FLAG_NORMAL, &timezone_cb},
-+        #endif
          {0, _("Language"),      "-", RG_DIALOG_FLAG_NORMAL, &language_cb},
++        #endif
          #ifdef RG_GPIO_LED // Only show disk LED option if disk LED GPIO pin is defined
          {0, _("LED options"),   NULL, RG_DIALOG_FLAG_NORMAL, &led_indicator_cb},
+         #endif
 diff --git a/components/retro-go/rg_gui.h b/components/retro-go/rg_gui.h
 index 1d16673..5eea2af 100644
 --- a/components/retro-go/rg_gui.h
@@ -1008,7 +1021,7 @@ index 147c5f6..e334e87 100644
  &banner_doom,
  &banner_favorite,
 diff --git a/launcher/main/main.c b/launcher/main/main.c
-index c857b85..61df1e9 100644
+index c857b85..133c029 100644
 --- a/launcher/main/main.c
 +++ b/launcher/main/main.c
 @@ -13,10 +13,15 @@
@@ -1027,7 +1040,41 @@ index c857b85..61df1e9 100644
  
  #define SETTING_WEBUI "HTTPFileServer"
  
-@@ -111,6 +116,7 @@ static rg_gui_event_t show_preview_cb(rg_gui_option_t *option, rg_gui_event_t ev
+@@ -31,7 +36,10 @@ static rg_gui_event_t toggle_tab_cb(rg_gui_option_t *option, rg_gui_event_t even
+     return RG_DIALOG_VOID;
+ }
+ 
+-static rg_gui_event_t toggle_tabs_cb(rg_gui_option_t *option, rg_gui_event_t event)
++#ifndef RG_TARGET_ESPRESSO
++static
++#endif
++rg_gui_event_t toggle_tabs_cb(rg_gui_option_t *option, rg_gui_event_t event)
+ {
+     if (event == RG_DIALOG_ENTER)
+     {
+@@ -43,6 +51,9 @@ static rg_gui_event_t toggle_tabs_cb(rg_gui_option_t *option, rg_gui_event_t eve
+         *opt++ = (rg_gui_option_t)RG_DIALOG_END;
+ 
+         rg_gui_dialog(option->label, options, 0);
++#ifdef RG_TARGET_ESPRESSO
++        return RG_DIALOG_REDRAW; // The menus behind it too
++#endif
+     }
+     return RG_DIALOG_VOID;
+ }
+@@ -66,7 +77,10 @@ static rg_gui_event_t scroll_mode_cb(rg_gui_option_t *option, rg_gui_event_t eve
+     return RG_DIALOG_VOID;
+ }
+ 
+-static rg_gui_event_t start_screen_cb(rg_gui_option_t *option, rg_gui_event_t event)
++#ifndef RG_TARGET_ESPRESSO
++static
++#endif
++rg_gui_event_t start_screen_cb(rg_gui_option_t *option, rg_gui_event_t event)
+ {
+     const char *modes[START_SCREEN_COUNT] = {_("Auto"), _("Carousel"), _("Browser")};
+     const int max = START_SCREEN_COUNT - 1;
+@@ -111,6 +125,7 @@ static rg_gui_event_t show_preview_cb(rg_gui_option_t *option, rg_gui_event_t ev
      return RG_DIALOG_VOID;
  }
  
@@ -1035,14 +1082,14 @@ index c857b85..61df1e9 100644
  static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
  {
      int max = RG_COUNT(gui.themes) - 1;
-@@ -129,7 +135,31 @@ static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t eve
+@@ -129,7 +144,31 @@ static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t eve
      sprintf(option->value, "%d/%d", gui.color_theme + 1, max + 1);
      return RG_DIALOG_VOID;
  }
 +#endif
  
 +#ifdef RG_TARGET_ESPRESSO
-+static rg_gui_event_t start_with_board_cb(rg_gui_option_t *option, rg_gui_event_t event)
++rg_gui_event_t start_with_board_cb(rg_gui_option_t *option, rg_gui_event_t event)
 +{
 +    bool enabled = rg_settings_get_number(NS_APP, "StartWithBoard", 0); // kernel/src/init.rs reads it
 +    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT || event == RG_DIALOG_ENTER)
@@ -1067,7 +1114,7 @@ index c857b85..61df1e9 100644
  static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t event)
  {
      const char *modes[] = {_("Last game"), _("Launcher")};
-@@ -143,6 +173,7 @@ static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t eve
+@@ -143,6 +182,7 @@ static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t eve
      strcpy(option->value, modes[gui.startup_mode % (max + 1)]);
      return RG_DIALOG_VOID;
  }
@@ -1075,7 +1122,7 @@ index c857b85..61df1e9 100644
  
  #ifdef RG_ENABLE_NETWORKING
  static rg_gui_event_t updater_cb(rg_gui_option_t *option, rg_gui_event_t event)
-@@ -246,10 +277,18 @@ static void retro_loop(void)
+@@ -246,10 +286,18 @@ static void retro_loop(void)
              }
          }
  
@@ -1094,7 +1141,7 @@ index c857b85..61df1e9 100644
              else
                  rg_gui_options_menu();
  
-@@ -367,6 +406,12 @@ static void retro_loop(void)
+@@ -367,6 +415,12 @@ static void retro_loop(void)
          {
              rg_task_delay(10);
          }
@@ -1107,7 +1154,7 @@ index c857b85..61df1e9 100644
      }
  }
  
-@@ -415,7 +460,9 @@ void event_handler(int event, void *arg)
+@@ -415,15 +469,21 @@ void event_handler(int event, void *arg)
  static void options_handler(rg_gui_option_t *dest)
  {
      const rg_gui_option_t options[] = {
@@ -1116,20 +1163,20 @@ index c857b85..61df1e9 100644
 +        #endif
          {0, _("Preview"),      "-", RG_DIALOG_FLAG_NORMAL, &show_preview_cb},
          {0, _("Scroll mode"),  "-", RG_DIALOG_FLAG_NORMAL, &scroll_mode_cb},
++        #ifndef RG_TARGET_ESPRESSO // In Settings, General there
          {0, _("Start screen"), "-", RG_DIALOG_FLAG_NORMAL, &start_screen_cb},
-@@ -423,7 +470,11 @@ static void options_handler(rg_gui_option_t *dest)
+         {0, _("Hide tabs"),    "-", RG_DIALOG_FLAG_NORMAL, &toggle_tabs_cb},
++        #endif
          #ifdef RG_ENABLE_NETWORKING
          {0, _("File server"),  "-", RG_DIALOG_FLAG_NORMAL, &webui_switch_cb},
          #endif
-+        #ifdef RG_TARGET_ESPRESSO
-+        {0, _("Start with the board"), "-", RG_DIALOG_FLAG_NORMAL, &start_with_board_cb},
-+        #else
++        #ifndef RG_TARGET_ESPRESSO
          {0, _("Startup app"),  "-", RG_DIALOG_FLAG_NORMAL, &startup_app_cb},
 +        #endif
          RG_DIALOG_END,
      };
      memcpy(dest, options, sizeof(options));
-@@ -435,6 +486,9 @@ static void about_handler(rg_gui_option_t *dest)
+@@ -435,6 +495,9 @@ static void about_handler(rg_gui_option_t *dest)
      #if defined(RG_ENABLE_NETWORKING) && RG_UPDATER_ENABLE
      *dest++ = (rg_gui_option_t){0, _("Check for updates"), NULL, RG_DIALOG_FLAG_NORMAL, &updater_cb};
      #endif
@@ -1139,7 +1186,7 @@ index c857b85..61df1e9 100644
      *dest++ = (rg_gui_option_t)RG_DIALOG_END;
  }
  
-@@ -449,6 +503,10 @@ void app_main(void)
+@@ -449,6 +512,10 @@ void app_main(void)
      app = rg_system_init(32000, &handlers, NULL);
      app->configNs = "launcher";
      app->isLauncher = true;

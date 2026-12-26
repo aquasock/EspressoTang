@@ -18,7 +18,7 @@ import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
-UP, DOWN, RIGHT, ENTER, BACK, MENU, OPTIONS, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"o", b"x"
+UP, DOWN, RIGHT, ENTER, BACK, MENU, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"x"
 
 results = []
 
@@ -127,19 +127,21 @@ def main():
         check("and nothing is left in memory", after - before < 64, f"{before} {after}")
 
         start()
-        keys(OPTIONS, UP, UP, ENTER, wait=0.6)      # Language
+        keys(SETTINGS, ENTER, DOWN, DOWN, ENTER, wait=0.6)   # General, Language
         keys(DOWN, ENTER, wait=0.6)                 # French, and yes to a restart
         sh.pending = b""
         keys(ENTER, wait=3)
         check("another language: it starts again", b"status=" not in sh.pending, sh.pending)
-        keys(OPTIONS, UP, ENTER, UP, RIGHT, wait=0.6)   # the last of the launcher's options
-        keys(BACK, BACK, wait=0.8)
+        # General: Start with the board, Start screen, and the first of Hide tabs.
+        keys(SETTINGS, ENTER, DOWN, DOWN, DOWN, RIGHT, DOWN, RIGHT, DOWN, ENTER, ENTER, wait=0.6)
+        keys(BACK, BACK, BACK, wait=0.8)
         ser.write(b"\x03")
         status, text = sh.finish(5)
         check("and Ctrl-C ends both", status not in (0, 1) and "launcher" not in sh.run("ps")[1], f"{status} {text}")
         text = sh.run(f"cat {CONFIG}/global.json {CONFIG}/launcher.json")[1]
         check("the settings are kept", re.search(r'"Language":\s*1\b', text) and
-              re.search(r'"StartWithBoard":\s*1\b', text), text)
+              re.search(r'"StartWithBoard":\s*1\b', text) and re.search(r'"StartScreen":\s*1\b', text) and
+              len(re.findall(r'"HideTab\.\w+":\s*1\b', text)) == 1, text)
 
         sh.run(f"cp /bin/ls {CONFIG}/launcher.json; echo '{{\"FontType\": ' > {CONFIG}/global.json")
         start()
