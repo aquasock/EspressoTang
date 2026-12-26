@@ -13,6 +13,8 @@
 #define RG_SCREEN_WIDTH             640
 #define RG_SCREEN_HEIGHT            360
 
+#define RG_FONT_DEFAULT             RG_FONT_LUMEN_10
+
 // A pad held while the launcher starts must not offer to reset it.
 #define RG_RECOVERY_BTN             RG_KEY_NONE
 #define RG_TICK_RATE                100
