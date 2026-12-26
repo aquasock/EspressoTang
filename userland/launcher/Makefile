@@ -12,14 +12,14 @@ BUILD      ?= $(abspath ../../build/launcher)
 include ../c/common.mk
 
 SOURCE     := $(BUILD)/retro-go
-OURS       := get.sh $(wildcard patches/*.patch) $(wildcard port/*)
+OURS       := get.sh $(wildcard patches/*.patch) $(wildcard port/*.*)
 LIBRARY    := components/retro-go
 FILES      := $(addprefix $(LIBRARY)/,rg_audio.c rg_display.c rg_gui.c rg_i2c.c rg_input.c \
                 rg_localization.c rg_network.c rg_settings.c rg_storage.c rg_surface.c \
                 rg_system.c rg_utils.c drivers/audio/dummy.c \
                 libs/cJSON/cJSON.c libs/lodepng/lodepng.c libs/miniz/miniz.c) \
               $(addprefix launcher/main/,applications.c bookmarks.c browser.c gui.c images.c main.c)
-OBJECTS    := $(FILES:%.c=$(BUILD)/%.o) $(BUILD)/main.o $(BUILD)/settings.o $(BUILD)/lumen.o
+OBJECTS    := $(FILES:%.c=$(BUILD)/%.o) $(BUILD)/main.o $(BUILD)/settings.o $(BUILD)/lumen.o $(BUILD)/pixel.o
 
 # _GNU_SOURCE for what newlib keeps from plain C11.
 CFLAGS     += -w -D_GNU_SOURCE -DRG_TARGET_ESPRESSO -DRETRO_GO -DCJSON_HIDE_SYMBOLS \
@@ -41,7 +41,9 @@ $(BUILD)/got: $(OURS)
 	./get.sh $(SOURCE)
 	touch $@
 
-$(BUILD)/main.o $(BUILD)/settings.o $(BUILD)/lumen.o: $(BUILD)/%.o: port/%.c $(BUILD)/got Makefile ../c/common.mk
+$(BUILD)/pixel.o: $(wildcard port/pixel/*.png)
+
+$(BUILD)/main.o $(BUILD)/settings.o $(BUILD)/lumen.o $(BUILD)/pixel.o: $(BUILD)/%.o: port/%.c $(BUILD)/got Makefile ../c/common.mk
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

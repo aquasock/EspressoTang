@@ -295,7 +295,7 @@ compiled kernel only carries it, as it does the others in `/bin`.
 
 retro-go has in it, and so has the launcher:
 
-- the logos and backgrounds of its default theme, and an hourglass from icons8.com, free
+- the logos and banners of its default theme, and an hourglass from icons8.com, free
   to use as its file says
 - cJSON, lodepng and miniz, below
 
@@ -387,6 +387,10 @@ them, says since July 2023:
 Two older files there were not changed with it: `readme.txt` of 2017 forbids the use, and
 `pixel.xml` names CC BY-NC-SA. The pictures are the author's and not under this project's
 licence. The names and logos of the consoles are trademarks of their owners.
+
+The pictures in `userland/launcher/port/pixel/`, which the launcher shows, are made from them by
+`userland/launcher/pixel.py`: the background's tiles larger and in other colours, with the
+console and the logo at twice their size.
 
 ## The BL616's firmware
 

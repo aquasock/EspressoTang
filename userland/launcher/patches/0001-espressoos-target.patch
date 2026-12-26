@@ -632,12 +632,43 @@ index 6af4768..369eb04 100644
      retro_app_t *app = calloc(1, sizeof(retro_app_t));
      apps[apps_count++] = app;
 diff --git a/launcher/main/gui.c b/launcher/main/gui.c
-index e98606e..7b1dc1b 100644
+index e98606e..5dc4e87 100644
 --- a/launcher/main/gui.c
 +++ b/launcher/main/gui.c
-@@ -392,6 +392,9 @@ void gui_redraw(void)
+@@ -141,6 +141,14 @@ rg_image_t *gui_get_image(const char *type, const char *subtype)
+     if (img)
+         return img;
+ 
++#ifdef RG_TARGET_ESPRESSO
++    for (const binfile_t **img = pixel_images; *img; img++)
++    {
++        if (strcmp((*img)->name, name) == 0)
++            return rg_surface_load_image((*img)->data, (*img)->size, 0);
++    }
++#endif
++
+     // Then fallback to built-in images
+     for (const binfile_t **img = builtin_images; *img; img++)
+     {
+@@ -382,7 +390,11 @@ void gui_redraw(void)
+     }
+     else if (gui.browse)
+     {
++#ifdef RG_TARGET_ESPRESSO
++        gui_draw_background(tab, 2); // Ours are dark already
++#else
+         gui_draw_background(tab, 4);
++#endif
+         gui_draw_header(tab, 0);
+         gui_draw_status(tab);
+         gui_draw_list(tab);
+@@ -391,7 +403,13 @@ void gui_redraw(void)
+     else
      {
          gui_draw_background(tab, 0);
++#ifdef RG_TARGET_ESPRESSO
++        if (!tab->background_page)
++#endif
          gui_draw_header(tab, (gui.height - HEADER_HEIGHT) / 2);
 +#ifdef RG_TARGET_ESPRESSO
 +        rg_gui_draw_icons(); // The clock
@@ -645,6 +676,78 @@ index e98606e..7b1dc1b 100644
          // gui_draw_tab_indicator();
      }
  
+@@ -412,7 +430,12 @@ void gui_draw_preview(tab_t *tab)
+ void gui_draw_background(tab_t *tab, int shade)
+ {
+     // We can't losslessly change shade, must reload!
++#ifdef RG_TARGET_ESPRESSO
++    // Nor is the main page's what is behind the list
++    if (tab->background && tab->background_shade != shade)
++#else
+     if (tab->background && tab->background_shade > 0 && tab->background_shade != shade)
++#endif
+     {
+         rg_surface_free(tab->background);
+         tab->background = NULL;
+@@ -420,6 +443,11 @@ void gui_draw_background(tab_t *tab, int shade)
+ 
+     if (!tab->background)
+     {
++#ifdef RG_TARGET_ESPRESSO
++        tab->background = shade ? NULL : gui_get_image("page", tab->name);
++        tab->background_page = tab->background != NULL;
++        if (!tab->background)
++#endif
+         tab->background = gui_get_image("background", tab->name); // Try background_<tabname>.png
+         if (!tab->background)
+             tab->background = gui_get_image("background", NULL); // Fallback to a background.png
+diff --git a/launcher/main/gui.h b/launcher/main/gui.h
+index fc3fe84..b248d83 100644
+--- a/launcher/main/gui.h
++++ b/launcher/main/gui.h
+@@ -113,6 +113,9 @@ typedef struct tab_s {
+     rg_image_t *logo;
+     rg_image_t *preview;
+     int background_shade;
++#ifdef RG_TARGET_ESPRESSO
++    bool background_page; // It has the console and the logo in it
++#endif
+     gui_event_handler_t event_handler;
+ } tab_t;
+ 
+@@ -140,6 +143,9 @@ typedef struct {
+ 
+ extern retro_gui_t gui;
+ extern const binfile_t *builtin_images[];
++#ifdef RG_TARGET_ESPRESSO
++extern const binfile_t *pixel_images[]; // userland/launcher/port/pixel.c
++#endif
+ 
+ tab_t *gui_add_tab(const char *name, const char *desc, void *arg, void *event_handler);
+ tab_t *gui_get_tab(int index);
+diff --git a/launcher/main/images.c b/launcher/main/images.c
+index 147c5f6..e334e87 100644
+--- a/launcher/main/images.c
++++ b/launcher/main/images.c
+@@ -2356,7 +2356,9 @@ static const binfile_t logo_snes = {"logo_snes.png", 1348, {
+ };
+ 
+ 
+-const binfile_t *builtin_images[] = {&background_2600,
++const binfile_t *builtin_images[] = {
++#ifndef RG_TARGET_ESPRESSO // userland/launcher/port/pixel.c has them
++&background_2600,
+ &background_col,
+ &background_collections,
+ &background_doom,
+@@ -2374,6 +2376,7 @@ const binfile_t *builtin_images[] = {&background_2600,
+ &background_recent,
+ &background_sms,
+ &background_snes,
++#endif
+ &banner_col,
+ &banner_doom,
+ &banner_favorite,
 diff --git a/launcher/main/main.c b/launcher/main/main.c
 index c857b85..5c9490c 100644
 --- a/launcher/main/main.c
