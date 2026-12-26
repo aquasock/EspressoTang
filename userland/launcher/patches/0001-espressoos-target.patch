@@ -576,10 +576,28 @@ index 2586818..7922662 100644
      {
          [RG_LANG_EN] = "File properties",
 diff --git a/launcher/main/applications.c b/launcher/main/applications.c
-index 6af4768..acbb2a7 100644
+index 6af4768..369eb04 100644
 --- a/launcher/main/applications.c
 +++ b/launcher/main/applications.c
-@@ -143,7 +143,15 @@ static void application_start(retro_file_t *file, int load_state)
+@@ -108,9 +108,14 @@ static void application_init(retro_app_t *app)
+     if (app->initialized)
+         return;
+ 
+-    rg_storage_mkdir(app->paths.covers);
+-    rg_storage_mkdir(app->paths.saves);
+-    rg_storage_mkdir(app->paths.roms);
++#ifdef RG_TARGET_ESPRESSO
++    if (app->available) // No folders on the card for a system that cannot be played
++#endif
++    {
++        rg_storage_mkdir(app->paths.covers);
++        rg_storage_mkdir(app->paths.saves);
++        rg_storage_mkdir(app->paths.roms);
++    }
+ 
+     rg_storage_scandir(app->paths.roms, scan_folder_cb, app, RG_SCANDIR_RECURSIVE);
+     rg_storage_scandir(app->paths.saves, scan_saves_cb, app, RG_SCANDIR_RECURSIVE);
+@@ -143,7 +148,15 @@ static void application_start(retro_file_t *file, int load_state)
          flags |= (load_state << 4) & RG_BOOT_SLOT_MASK;
      }
      bookmark_add(BOOK_TYPE_RECENT, file); // This could relocate *file, but we no longer need it
@@ -595,7 +613,7 @@ index 6af4768..acbb2a7 100644
  }
  
  static uint32_t crc_read_file(retro_file_t *file, bool interactive)
-@@ -662,6 +670,10 @@ static void application(const char *desc, const char *name, const char *exts, co
+@@ -662,11 +675,17 @@ static void application(const char *desc, const char *name, const char *exts, co
  {
      RG_ASSERT_ARG(desc && name && exts && part);
  
@@ -603,9 +621,16 @@ index 6af4768..acbb2a7 100644
 +    part = name; // A program for each system, which is given the game's path
 +#endif
 +
++#ifndef RG_TARGET_ESPRESSO // Every system has its page, also without a program yet
      if (!rg_system_have_app(part))
      {
          RG_LOGI("Application '%s' (%s) not present, skipping", desc, part);
+         return;
+     }
++#endif
+ 
+     retro_app_t *app = calloc(1, sizeof(retro_app_t));
+     apps[apps_count++] = app;
 diff --git a/launcher/main/gui.c b/launcher/main/gui.c
 index e98606e..7b1dc1b 100644
 --- a/launcher/main/gui.c
