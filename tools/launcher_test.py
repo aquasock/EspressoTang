@@ -18,7 +18,7 @@ import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
-UP, ENTER, MENU = b"\x1b[A", b"\r", b"m"
+UP, DOWN, RIGHT, ENTER, BACK, MENU, OPTIONS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"o"
 
 results = []
 
@@ -98,6 +98,33 @@ def main():
         check("Ctrl-C ends it", status not in (0, 1), f"{status} {text}")
         after = used()
         check("and nothing is left in memory", after - before < 64, f"{before} {after}")
+
+        start()
+        keys(OPTIONS, UP, UP, ENTER, wait=0.6)      # Language
+        keys(DOWN, ENTER, wait=0.6)                 # French, and yes to a restart
+        sh.pending = b""
+        keys(ENTER, wait=3)
+        check("another language: it starts again", b"status=" not in sh.pending, sh.pending)
+        keys(OPTIONS, UP, ENTER, UP, RIGHT, wait=0.6)   # the last of the launcher's options
+        keys(BACK, BACK, wait=0.8)
+        ser.write(b"\x03")
+        status, text = sh.finish(5)
+        check("and Ctrl-C ends both", status not in (0, 1) and "launcher" not in sh.run("ps")[1], f"{status} {text}")
+        text = sh.run(f"cat {CONFIG}/global.json {CONFIG}/launcher.json")[1]
+        check("the settings are kept", re.search(r'"Language":\s*1\b', text) and
+              re.search(r'"StartWithBoard":\s*1\b', text), text)
+
+        sh.run(f"cp /bin/ls {CONFIG}/launcher.json; echo '{{\"FontType\": ' > {CONFIG}/global.json")
+        start()
+        keys(MENU, wait=0.8)
+        keys(UP, UP, UP, UP, UP)
+        ser.write(ENTER)
+        try:
+            status, text = sh.finish(5)
+        except OSError as problem:
+            status, text = None, str(problem)
+            ser.write(b"\x03")
+        check("starts with damaged settings", status == 0, f"{status} {text}")
 
         sh.run("fbtest 5 > /tmp/first &")
         time.sleep(1)

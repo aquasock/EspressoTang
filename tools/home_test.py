@@ -8,6 +8,8 @@ Starts the kernel five times, with settings changed, damaged and missing. The
 card's own hostname and profile are put back at the end.
 """
 import argparse
+import contextlib
+import io
 import re
 import sys
 import time
@@ -22,10 +24,16 @@ def main():
     args = parser.parse_args()
     results = []
 
-    def started(what, *commands):
+    def started(what, *commands, launcher=False):
         """Start the kernel and give it commands: (command, succeeds, pattern)."""
-        if one_wire.boot([args.kernel, "--run", "true"]):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            failed = one_wire.boot([args.kernel, "--run", "true"])
+        print(said.getvalue())
+        if failed:
             raise OSError(f"no shell: {what}")
+        first = one_wire.LAUNCHER.decode() in said.getvalue()
+        results.append((f"{what}: the launcher {'first' if launcher else 'not first'}", first == launcher, ""))
         with one_wire.open_port(timeout=0.05) as ser:
             sh = one_wire.Shell(ser)
             for command, good, output in commands:
@@ -37,7 +45,7 @@ def main():
                 results.append((f"{what}: {command}", bool(ok), f"status {status}, {took:.1f} s: {text[-250:]!r}"))
             sh.run("sync")
 
-    keep = "/sd/test/keep"
+    keep, settings = "/sd/test/keep", "/sd/retro-go/config/launcher.json"
     try:
         started("fresh",
                 ("grep /sd /proc/mounts", True, "/sd fat32"),
@@ -46,6 +54,8 @@ def main():
                 ("ls /sd", True, r"(?s)(?=.*\bbin\b)(?=.*\betc\b)(?=.*\broot\b)"),
                 ("cat /etc/hostname /etc/profile", True, r"\w"),
                 (f"mkdir {keep}", None, ""),
+                (f"mkdir -p /sd/retro-go/config; test -e {settings}.kept || mv {settings} {settings}.kept", None, ""),
+                (f"echo '{{\"ColorTheme\": 1, \"StartWithBoard\" : 1}}' > {settings}", True, ""),
                 (f"cp /etc/hostname {keep}/hostname; cp /etc/profile {keep}/profile", True, ""),
                 ("cd; pwd", True, "/root"),
                 ("echo kept > note; cat /sd/root/note", True, "kept"),
@@ -78,10 +88,13 @@ def main():
                 ("cat /root/note", True, "kept"),
                 ("echo $PATH; ls /sd/test", True, r"(?s)/nowhere.*hello\.txt"),
                 ("mylist", False, ""),
+                (f"cat {settings}", True, "Board"),
                 ("cp /bin/ls /etc/profile; cp /bin/sh /etc/hostname", True, ""))
         started("damaged settings",
                 ("ls /sd/test", True, r"hello\.txt"),
-                ("rm /etc/profile /etc/hostname /etc/passwd", True, ""))
+                (f"cp /bin/ls {settings}", True, ""),
+                ("rm /etc/profile /etc/hostname /etc/passwd", True, ""),
+                launcher=True)
         started("missing settings",
                 ("cat /etc/hostname /etc/passwd", True, r"espressotang\nroot:"),
                 ("echo $PATH; mylist /sd/test", True, r"(?s)/bin:/sd/bin.*hello\.txt"),
@@ -91,6 +104,7 @@ def main():
     finally:
         started("put back",
                 (f"cp {keep}/hostname /etc/hostname; cp {keep}/profile /etc/profile; cat /etc/profile", True, "PATH"),
+                (f"test -e {settings}.kept && mv {settings}.kept {settings}", None, ""),
                 (f"rm -r {keep}", True, ""))
     print("\n")
     for what, ok, detail in results:

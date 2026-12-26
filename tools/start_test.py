@@ -39,7 +39,7 @@ def main():
         with one_wire.open_port(timeout=0.05) as ser:
             sh = one_wire.Shell(ser)
             time.sleep(2)
-            ser.write(b"\r")
+            ser.write(b"\x03\r")        # the launcher may be there first
             sh.wait(one_wire.PROMPT, 10)
             return [sh.run(command) for command in commands]
 

@@ -75,6 +75,8 @@ class Port(Client):
                 raise OSError(f"no login at {where}: {said or 'no prompt'}")
             seen += self.read(1)
             if seen and not asked:
+                if one_wire.LAUNCHER in seen and not re.search(rb"[#$] ", seen.rsplit(one_wire.LAUNCHER, 1)[1]):
+                    self.write(b"\x03")
                 self.reset_input_buffer()
                 self.write(b"\x15\r")
                 seen, asked = b"", True

@@ -96,6 +96,23 @@ fn take_next() -> Option<String> {
     String::from_utf8(text).ok()
 }
 
+/// The launcher's "Start with the board", in its settings, which are JSON. What
+/// cannot be read is no.
+fn launcher_wanted() -> bool {
+    const SETTINGS: &str = "/sd/retro-go/config/launcher.json";
+    const KEY: &str = "\"StartWithBoard\"";
+    let Ok(fd) = vfs::open(SETTINGS, OpenFlags::RDONLY) else { return false };
+    let mut text = alloc::vec![0; 4096];
+    let read = vfs::read(fd, &mut text);
+    let _ = vfs::close(fd);
+    text.truncate(read.unwrap_or(0));
+    let Ok(text) = core::str::from_utf8(&text) else { return false };
+    let Some((_, after)) = text.split_once(KEY) else { return false };
+    let Some(value) = after.trim_start().strip_prefix(':') else { return false };
+    let end = value.find([',', '}']).unwrap_or(value.len());
+    matches!(value[..end].trim(), "1" | "true")
+}
+
 /// Stores what changed on the card, once it has been quiet.
 fn keep_card(volume: usize) {
     let volume = unsafe { &*(volume as *const Fat32) };
@@ -128,6 +145,22 @@ fn mount_card() -> bool {
     mounted.is_ok()
 }
 
+/// Runs a program before the shell, until it ends.
+fn run_first(argv: &[&str], server: &mut Server) {
+    let path = argv.first().copied().unwrap_or("");
+    match exec::prepare(path, argv, &[]).and_then(|p| process::start(path, p.loaded, PRIO_DEFAULT)) {
+        Ok(pid) => {
+            // A job of its own, as the shell would make it, for Ctrl-C.
+            let _ = process::set_pgid(pid, pid);
+            tty::set_foreground(pid);
+            wait_for(pid, server);
+            share::exited();
+            tty::set_foreground(0);
+        }
+        Err(e) => println!("init: {path}: {e:?}"),
+    }
+}
+
 pub fn run(_: usize) {
     process::register_process("init", scheduler::current(), false, None);
     set_up().expect("the root filesystem");
@@ -141,19 +174,11 @@ pub fn run(_: usize) {
     }
     let mut server = Server::default();
     if let Some(text) = take_next() {
-        let argv: Vec<&str> = text.lines().collect();
-        let path = argv.first().copied().unwrap_or("");
-        match exec::prepare(path, &argv, &[]).and_then(|p| process::start(path, p.loaded, PRIO_DEFAULT)) {
-            Ok(pid) => {
-                // A job of its own, as the shell would make it, for Ctrl-C.
-                let _ = process::set_pgid(pid, pid);
-                tty::set_foreground(pid);
-                wait_for(pid, &mut server);
-                share::exited();
-                tty::set_foreground(0);
-            }
-            Err(e) => println!("init: {path}: {e:?}"),
-        }
+        run_first(&text.lines().collect::<Vec<_>>(), &mut server);
+    } else if card && launcher_wanted() {
+        // tools/one_wire.py looks for this, and presses Ctrl-C.
+        println!("init: the launcher first; Ctrl-C or its Quit for the shell");
+        run_first(&["/bin/launcher"], &mut server);
     }
     loop {
         // With no environment, it reads /etc/profile.

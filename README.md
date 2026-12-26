@@ -221,7 +221,9 @@ gamepad: a tab for each system there is a program for, favourites and what was p
 last. Games go into `/sd/media/nes`, in folders if you like, and may be zipped; a cover is a
 PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size. Choosing
 one runs `nes GAME`, and after the game the launcher comes back at the same place. Its
-settings and lists are in `/sd/retro-go`.
+settings and lists are in `/sd/retro-go/config`, the settings as retro-go's JSON: `global.json` has
+those of Options and `launcher.json` those of Launcher options. With "Start with the board" there
+the board starts with the launcher, and its Quit, or Ctrl-C at the console, leads to the shell.
 
 | pad | keyboard or USB console | |
 |---|---|---|
