@@ -174,6 +174,10 @@ Studio. It is EspressoWatch's `font_lumen.rs`, unchanged: a Modified Version in 
 OFL's sense, a change of format. It stays under the OFL; the code that draws it is
 under the GPL. No Reserved Font Name is declared.
 
+The launcher's fonts "Lumen 10" and "Lumen 20" are the same table in another format, the
+second with every dot twice as large. `userland/launcher/lumen.py` makes them from it, and
+they stay under the OFL too.
+
 Source: <https://fontstudio.podzi.app/fonts/lumen/>, `lumen-variable.ttf` 1.000,
 SHA-256 `91b8bc1327b7b0b060a520c0c6debcc14dd47227a2a160a28301f1829947dd4c`
 

@@ -22,6 +22,39 @@ index ad3b70d..a618f41 100644
  #ifndef RG_LANG_DEFAULT
  #define RG_LANG_DEFAULT RG_LANG_EN
  #endif
+diff --git a/components/retro-go/fonts/fonts.h b/components/retro-go/fonts/fonts.h
+index aa21327..c867a9e 100644
+--- a/components/retro-go/fonts/fonts.h
++++ b/components/retro-go/fonts/fonts.h
+@@ -10,6 +10,8 @@ extern const rg_font_t font_DejaVu12;
+ extern const rg_font_t font_DejaVu15;
+ extern const rg_font_t font_VeraBold11;
+ extern const rg_font_t font_VeraBold14;
++extern const rg_font_t font_Lumen10; // The console's
++extern const rg_font_t font_Lumen20;
+ 
+ enum {
+     RG_FONT_BASIC_8,
+@@ -19,6 +21,10 @@ enum {
+     RG_FONT_DEJAVU_15,
+     RG_FONT_VERA_11,
+     RG_FONT_VERA_14,
++#ifdef RG_TARGET_ESPRESSO
++    RG_FONT_LUMEN_10,
++    RG_FONT_LUMEN_20,
++#endif
+     RG_FONT_MAX,
+ };
+ 
+@@ -30,4 +36,8 @@ static const rg_font_t *fonts[RG_FONT_MAX] = {
+     &font_DejaVu15,
+     &font_VeraBold11,
+     &font_VeraBold14,
++#ifdef RG_TARGET_ESPRESSO
++    &font_Lumen10,
++    &font_Lumen20,
++#endif
+ };
 diff --git a/components/retro-go/rg_display.c b/components/retro-go/rg_display.c
 index d1b6eac..2cfb955 100644
 --- a/components/retro-go/rg_display.c
@@ -95,10 +128,36 @@ index b17a2f7..670a808 100644
  void rg_display_force_redraw(void);
  void rg_display_submit(const rg_surface_t *update, uint32_t flags);
 diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
-index 1dec0e1..5b4ed75 100644
+index 1dec0e1..3a384c8 100644
 --- a/components/retro-go/rg_gui.c
 +++ b/components/retro-go/rg_gui.c
-@@ -931,7 +931,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -357,6 +357,12 @@ static size_t get_glyph(uint32_t *output, const rg_font_t *font, int points, int
+         }
+         return RG_MAX(width, xDelta);
+     }
++#ifdef RG_TARGET_ESPRESSO
++    else if (font != &font_DejaVu12) // Lumen has no letters with accents
++    {
++        return get_glyph(output, &font_DejaVu12, points, c);
++    }
++#endif
+     // else if (font != &font_basic8x8) // Glyph not found, try fallback font
+     // {
+     //     return get_glyph(output, &font_basic8x8, points, c);
+@@ -455,8 +461,10 @@ rg_rect_t rg_gui_draw_text(int x_pos, int y_pos, int width, const char *text, //
+         {
+             uint32_t bitmap[font_height];
+             const char *prev_ptr = ptr;
+-            int glyph_width = get_glyph(bitmap, font, font_height, rg_utf8_decode(&ptr));
+-            int width = monospace ?: glyph_width;
++            int chr = rg_utf8_decode(&ptr);
++            int glyph_width = get_glyph(bitmap, font, font_height, chr);
++            // A line break is read here, before the line it begins, and has no glyph
++            int width = (chr == '\n' || !monospace) ? glyph_width : monospace;
+ 
+             if (draw_width - x_offset < width) // Do not truncate glyphs
+             {
+@@ -931,7 +939,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
              else if (joystick & RG_KEY_DOWN) {
                  if (++sel > options_count - 1) sel = 0;
              }
@@ -110,7 +169,7 @@ index 1dec0e1..5b4ed75 100644
                  event = RG_DIALOG_CANCEL;
              }
              else if (joystick & RG_KEY_LEFT && callback) {
-@@ -2018,8 +2022,10 @@ void rg_gui_options_menu(void)
+@@ -2018,8 +2030,10 @@ void rg_gui_options_menu(void)
          #if RG_SCREEN_BACKLIGHT
          {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
          #endif

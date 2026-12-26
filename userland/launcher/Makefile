@@ -13,6 +13,7 @@ include ../c/common.mk
 
 SOURCE     := $(BUILD)/retro-go
 OURS       := get.sh $(wildcard patches/*.patch) $(wildcard port/*)
+FONT       := ../../kernel/src/screen/lumen.rs
 LIBRARY    := components/retro-go
 FILES      := $(addprefix $(LIBRARY)/,rg_audio.c rg_display.c rg_gui.c rg_i2c.c rg_input.c \
                 rg_localization.c rg_network.c rg_settings.c rg_storage.c rg_surface.c \
@@ -20,7 +21,7 @@ FILES      := $(addprefix $(LIBRARY)/,rg_audio.c rg_display.c rg_gui.c rg_i2c.c 
                 fonts/DejaVu15.c fonts/VeraBold11.c fonts/VeraBold14.c fonts/basic8x8.c \
                 libs/cJSON/cJSON.c libs/lodepng/lodepng.c libs/miniz/miniz.c) \
               $(addprefix launcher/main/,applications.c bookmarks.c browser.c gui.c images.c main.c)
-OBJECTS    := $(FILES:%.c=$(BUILD)/%.o) $(BUILD)/main.o $(BUILD)/settings.o
+OBJECTS    := $(FILES:%.c=$(BUILD)/%.o) $(BUILD)/main.o $(BUILD)/settings.o $(BUILD)/lumen.o
 
 # _GNU_SOURCE for what newlib keeps from plain C11.
 CFLAGS     += -w -D_GNU_SOURCE -DRG_TARGET_ESPRESSO -DRETRO_GO -DCJSON_HIDE_SYMBOLS \
@@ -44,6 +45,13 @@ $(BUILD)/got: $(OURS)
 
 $(BUILD)/main.o $(BUILD)/settings.o: $(BUILD)/%.o: port/%.c $(BUILD)/got Makefile ../c/common.mk
 	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/lumen.c: lumen.py $(FONT)
+	@mkdir -p $(@D)
+	./lumen.py $(FONT) $@
+
+$(BUILD)/lumen.o: $(BUILD)/lumen.c $(BUILD)/got
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(FILES:%.c=$(BUILD)/%.o): $(BUILD)/%.o: $(BUILD)/got Makefile ../c/common.mk
