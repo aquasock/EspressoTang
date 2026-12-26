@@ -35,7 +35,7 @@ def main():
     sh.wait(one_wire.PROMPT, 5)
 
     status, text = sh.run("fbtest libc", 15)
-    check("the C library", status == 0 and text.count(" ok") == 21 and "FAILED" not in text, text)
+    check("the C library", status == 0 and text.count(" ok") == 22 and "FAILED" not in text, text)
     status, text = sh.run("fbtest 4 x")
     check("refuses what it does not know", status == 2, text)
 

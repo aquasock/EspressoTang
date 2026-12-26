@@ -5,6 +5,10 @@
 //! The kernel goes with the core it runs on, so the BL616 does it
 //! (bl616/src/core.c). It has no file systems: it is told which sectors the file
 //! is in. The system is back when the FPGA loads its flash again.
+//!
+//! TinyNES's core gets two more files: its player, from tools/player_file.py, and
+//! a game. The BL616 hands them over, and has the FPGA load its flash when the
+//! game is over (bl616/src/play.c).
 
 use alloc::vec;
 use core::fmt::Write;
@@ -18,7 +22,8 @@ use crate::vfs::{self, OpenFlags};
 use crate::{console, link, restart};
 
 const HEAD: usize = 512;
-const MAGIC: [u8; 4] = *b"ETC1";
+const CORE: [u8; 4] = *b"ETC1";
+const PROGRAM: [u8; 4] = *b"ETP1";
 /// The GW5AST-138's.
 const IDCODE: u32 = 0x0001_081b;
 const CHUNK: usize = 32 << 10;
@@ -28,8 +33,10 @@ const TOGETHER: usize = 6;
 const WAIT_MS: u64 = 20_000;
 const SHOW_MS: u64 = 3_000;
 
-/// Check the file as the BL616 will, and find out where it is.
-fn look(path: &str) -> KResult<Vec<(u32, u32)>> {
+type Places = Vec<(u32, u32)>;
+
+/// Check a core's or a program's file as the BL616 will, and find out where it is.
+fn look(path: &str, magic: [u8; 4]) -> KResult<Places> {
     let fd = vfs::open(path, OpenFlags::RDONLY)?;
     let found = (|| {
         let inode = vfs::get_inode(fd)?;
@@ -41,8 +48,8 @@ fn look(path: &str) -> KResult<Vec<(u32, u32)>> {
             let n = inode.read_at(at as u64, &mut part[..to])?;
             if at == 0 {
                 let word = |i: usize| u32::from_le_bytes(part[4 * i..4 * i + 4].try_into().unwrap());
-                if n != HEAD || part[..4] != MAGIC || word(4) != !crc32(!0, &part[..16])
-                    || word(1) as usize != size - HEAD || word(3) != IDCODE {
+                if n != HEAD || part[..4] != magic || word(4) != !crc32(!0, &part[..16])
+                    || word(1) as usize != size - HEAD || magic == CORE && word(3) != IDCODE {
                     return Err(KError::Corrupt);
                 }
                 expected = word(2);
@@ -62,6 +69,18 @@ fn look(path: &str) -> KResult<Vec<(u32, u32)>> {
     })();
     let _ = vfs::close(fd);
     found
+}
+
+/// Say to the BL616 where the file is that it was last told of.
+fn say(places: &Places) -> KResult<()> {
+    for some in places.chunks(TOGETHER) {
+        let mut line = String::from("core add");
+        for (first, count) in some {
+            let _ = write!(line, " {first} {count}");
+        }
+        link::command(&line)?;
+    }
+    Ok(())
 }
 
 /// A task of its own, a moment later, so that who asked can say goodbye.
@@ -103,7 +122,8 @@ fn go(_: usize) {
     restart::with_card()
 }
 
-/// Written by root: the path of a core's file.
+/// Written by root: the path of a core's file, or a line each for it, a program
+/// and a game.
 pub struct CoreDevice;
 
 impl Device for CoreDevice {
@@ -115,20 +135,30 @@ impl Device for CoreDevice {
         if process::caller_creds().0 != 0 {
             return Err(KError::PermissionDenied);
         }
-        let path = core::str::from_utf8(buf).map_err(|_| KError::InvalidArgument)?.trim_end_matches('\n');
-        if !path.starts_with('/') {
+        let text = core::str::from_utf8(buf).map_err(|_| KError::InvalidArgument)?.trim_end_matches('\n');
+        let paths: Vec<&str> = text.split('\n').collect();
+        if !matches!(paths.len(), 1 | 3) || paths.iter().any(|path| !path.starts_with('/')) {
             return Err(KError::InvalidArgument);
         }
         // What is still to be written may be this file.
         vfs::sync()?;
-        let places = look(path)?;
-        link::command("core begin")?;
-        for some in places.chunks(TOGETHER) {
-            let mut line = String::from("core add");
-            for (first, count) in some {
-                let _ = write!(line, " {first} {count}");
+        let core = look(paths[0], CORE)?;
+        let play = match paths[1..] {
+            [program, game] => {
+                let fd = vfs::open(game, OpenFlags::RDONLY)?;
+                let found = vfs::get_inode(fd).and_then(|inode| Ok((inode.places()?, inode.size())));
+                let _ = vfs::close(fd);
+                Some((look(program, PROGRAM)?, found?))
             }
-            link::command(&line)?;
+            _ => None,
+        };
+        link::command("core begin")?;
+        say(&core)?;
+        if let Some((program, (game, size))) = play {
+            link::command("core program")?;
+            say(&program)?;
+            link::command(&alloc::format!("core game {size}"))?;
+            say(&game)?;
         }
         scheduler::spawn("core", go, 0, 0, PRIO_DEFAULT + 10)?;
         Ok(buf.len())

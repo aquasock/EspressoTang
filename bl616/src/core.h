@@ -11,12 +11,16 @@
 // "core": how the last one went. For EspressoOS alone:
 //   core begin
 //   core add SECTOR COUNT ...   the file's places on the card, in order
+//   core program                and the places added from here on are of the
+//                               program to give TinyNES's boot ROM,
+//   core game BYTES             and of the game this asks for (play.h)
 //   core go                     and EspressoOS says goodbye
 // For tests, until power-up:
 //   core hold N                 the length of the clocks
 //   core clear CLOCKS 0|1       how the FPGA is cleared (gowin_clocks, gowin_forget)
 // If the file is no good, the FPGA has not been touched and EspressoOS gets a
-// line of plain text. If it fails later, the FPGA loads its flash.
+// line of plain text. If it fails later, the FPGA loads its flash. With a program
+// "core go" lasts until the game is over, and then brings EspressoOS back.
 int core_command(int argc, char **argv);
 
 bool core_loading(void);

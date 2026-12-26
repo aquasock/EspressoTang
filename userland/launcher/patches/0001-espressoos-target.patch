@@ -198,8 +198,24 @@ index ae8dd68..214553e 100644
  }
  
  bool rg_storage_mkdir(const char *dir)
+diff --git a/components/retro-go/rg_storage.h b/components/retro-go/rg_storage.h
+index 79c534c..e54457e 100644
+--- a/components/retro-go/rg_storage.h
++++ b/components/retro-go/rg_storage.h
+@@ -11,7 +11,11 @@
+ #define RG_BASE_PATH_CONFIG RG_BASE_PATH "/config"
+ #define RG_BASE_PATH_COVERS RG_STORAGE_ROOT "/romart"
+ #define RG_BASE_PATH_MUSIC  RG_STORAGE_ROOT "/music"
++#ifdef RG_TARGET_ESPRESSO
++#define RG_BASE_PATH_ROMS   RG_STORAGE_ROOT "/media"
++#else
+ #define RG_BASE_PATH_ROMS   RG_STORAGE_ROOT "/roms"
++#endif
+ #define RG_BASE_PATH_SAVES  RG_BASE_PATH "/saves"
+ #define RG_BASE_PATH_THEMES RG_BASE_PATH "/themes"
+ #define RG_BASE_PATH_BORDERS RG_BASE_PATH "/borders"
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
-index 9f077a6..2974927 100644
+index 9f077a6..83ef943 100644
 --- a/components/retro-go/rg_system.c
 +++ b/components/retro-go/rg_system.c
 @@ -19,6 +19,12 @@
@@ -332,7 +348,7 @@ index 9f077a6..2974927 100644
  #endif
  }
  
-@@ -922,6 +950,45 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
+@@ -922,6 +950,47 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
      RG_PANIC("Failed to switch app!");
  }
  
@@ -362,6 +378,8 @@ index 9f077a6..2974927 100644
 +    rg_storage_commit();
 +    rg_input_deinit();
 +    rg_display_lend();
++    // One that ends the system has this started again after it
++    setenv("LAUNCHER", "/bin/launcher", 1);
 +    if (find_program(name, path))
 +        error = posix_spawn(&child, path, NULL, NULL, argv, environ);
 +    if (!error && waitpid(child, &status, 0) != child)
@@ -378,7 +396,7 @@ index 9f077a6..2974927 100644
  bool rg_system_have_app(const char *app)
  {
  #if defined(ESP_PLATFORM)
-@@ -930,6 +997,9 @@ bool rg_system_have_app(const char *app)
+@@ -930,6 +999,9 @@ bool rg_system_have_app(const char *app)
      char exe[strlen(app) + 5];
      sprintf(exe, "%s.exe", app);
      return rg_storage_stat(app).is_file || rg_storage_stat(exe).is_file;
@@ -388,7 +406,7 @@ index 9f077a6..2974927 100644
  #else
      return true;
  #endif
-@@ -979,6 +1049,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
+@@ -979,6 +1051,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
  
      if (level <= app.logLevel)
      {
@@ -413,14 +431,15 @@ index 7810e65..5806770 100644
  bool rg_system_get_indicator(rg_indicator_t indicator);
  void rg_system_set_indicator_mask(rg_indicator_t indicator, bool on);
 diff --git a/launcher/main/applications.c b/launcher/main/applications.c
-index 6af4768..caaa4d2 100644
+index 6af4768..acbb2a7 100644
 --- a/launcher/main/applications.c
 +++ b/launcher/main/applications.c
-@@ -143,7 +143,14 @@ static void application_start(retro_file_t *file, int load_state)
+@@ -143,7 +143,15 @@ static void application_start(retro_file_t *file, int load_state)
          flags |= (load_state << 4) & RG_BOOT_SLOT_MASK;
      }
      bookmark_add(BOOK_TYPE_RECENT, file); // This could relocate *file, but we no longer need it
 +#ifdef RG_TARGET_ESPRESSO
++    gui_save_config();
 +    rg_system_run(part, path);
 +    free(part);
 +    free(name);
@@ -431,7 +450,7 @@ index 6af4768..caaa4d2 100644
  }
  
  static uint32_t crc_read_file(retro_file_t *file, bool interactive)
-@@ -662,6 +669,10 @@ static void application(const char *desc, const char *name, const char *exts, co
+@@ -662,6 +670,10 @@ static void application(const char *desc, const char *name, const char *exts, co
  {
      RG_ASSERT_ARG(desc && name && exts && part);
  
@@ -443,7 +462,7 @@ index 6af4768..caaa4d2 100644
      {
          RG_LOGI("Application '%s' (%s) not present, skipping", desc, part);
 diff --git a/launcher/main/main.c b/launcher/main/main.c
-index c857b85..58e3c51 100644
+index c857b85..6fbae7a 100644
 --- a/launcher/main/main.c
 +++ b/launcher/main/main.c
 @@ -13,8 +13,10 @@
@@ -516,3 +535,14 @@ index c857b85..58e3c51 100644
      *dest++ = (rg_gui_option_t)RG_DIALOG_END;
  }
  
+@@ -449,6 +474,10 @@ void app_main(void)
+     app = rg_system_init(32000, &handlers, NULL);
+     app->configNs = "launcher";
+     app->isLauncher = true;
++#ifdef RG_TARGET_ESPRESSO
++    extern bool launcher_back;
++    app->isColdBoot = !launcher_back; // After a game, show the list it was in
++#endif
+ 
+     if (!rg_storage_ready())
+     {

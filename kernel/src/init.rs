@@ -77,6 +77,25 @@ fn set_up_home(card: bool) {
     }
 }
 
+/// What to run before the shell, this once: a line for the program's path and one
+/// for each argument. A program that has the FPGA given to another core leaves it.
+const NEXT: &str = "/etc/next";
+const NEXT_MOST: usize = 1024;
+
+/// It is gone before it is used, so that it cannot stop every start.
+fn take_next() -> Option<String> {
+    let fd = vfs::open(NEXT, OpenFlags::RDONLY).ok()?;
+    let mut text = alloc::vec![0; NEXT_MOST];
+    let read = vfs::read(fd, &mut text);
+    let _ = vfs::close(fd);
+    if let Err(e) = vfs::unlink(NEXT).and_then(|()| vfs::sync()) {
+        println!("{NEXT} cannot be removed, and is not used: {e:?}");
+        return None;
+    }
+    text.truncate(read.ok()?);
+    String::from_utf8(text).ok()
+}
+
 /// Stores what changed on the card, once it has been quiet.
 fn keep_card(volume: usize) {
     let volume = unsafe { &*(volume as *const Fat32) };
@@ -121,6 +140,21 @@ pub fn run(_: usize) {
         starts::record();
     }
     let mut server = Server::default();
+    if let Some(text) = take_next() {
+        let argv: Vec<&str> = text.lines().collect();
+        let path = argv.first().copied().unwrap_or("");
+        match exec::prepare(path, &argv, &[]).and_then(|p| process::start(path, p.loaded, PRIO_DEFAULT)) {
+            Ok(pid) => {
+                // A job of its own, as the shell would make it, for Ctrl-C.
+                let _ = process::set_pgid(pid, pid);
+                tty::set_foreground(pid);
+                wait_for(pid, &mut server);
+                share::exited();
+                tty::set_foreground(0);
+            }
+            Err(e) => println!("init: {path}: {e:?}"),
+        }
+    }
     loop {
         // With no environment, it reads /etc/profile.
         let shell = exec::prepare("/bin/sh", &["sh"], &[])

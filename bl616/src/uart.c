@@ -6,10 +6,6 @@
 #include "bflb_uart.h"
 #include "compiler/compiler_ld.h"
 
-// kernel and boot ROM: fpga/core/rtl/ae350_sys.sv, UART_DIV2. Exact from the
-// 40 MHz crystal.
-#define BAUD 5000000
-
 // The DMA goes round this for ever, so nothing is lost while flash is erased
 // with interrupts off.
 #define RING 16384
@@ -26,7 +22,7 @@ void uart_start(void)
 
     s_uart = bflb_device_get_by_name("uart1");
     struct bflb_uart_config_s config = {
-        .baudrate = BAUD,
+        .baudrate = UART_ESPRESSO,
         .direction = UART_DIRECTION_TXRX,
         .data_bits = UART_DATA_BITS_8,
         .stop_bits = UART_STOP_BITS_1,
@@ -61,11 +57,23 @@ void uart_start(void)
     bflb_dma_channel_start(s_dma);
 }
 
-size_t uart_read(uint8_t *out, size_t max)
+static size_t arrived(void)
 {
     // The register can name the end of a half before it goes on to the next.
-    const size_t at =
-        ((uintptr_t)bflb_dma_feature_control(s_dma, DMA_CMD_GET_LLI_DSTADDR, 0) - (uintptr_t)s_ring) % RING;
+    return ((uintptr_t)bflb_dma_feature_control(s_dma, DMA_CMD_GET_LLI_DSTADDR, 0) - (uintptr_t)s_ring) % RING;
+}
+
+void uart_speed(unsigned baud)
+{
+    while (!bflb_uart_txempty(s_uart))
+        ;
+    bflb_uart_feature_control(s_uart, UART_CMD_SET_BAUD_RATE, baud);
+    s_read = arrived();
+}
+
+size_t uart_read(uint8_t *out, size_t max)
+{
+    const size_t at = arrived();
     size_t n = 0;
     while (n < max && s_read != at) {
         out[n++] = s_ring[s_read];

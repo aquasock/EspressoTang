@@ -67,9 +67,12 @@ def main():
                 ("mkdir /sd/root/inside; rmdir /root/inside; ls /sd/root/inside", False, ""),
                 ("wc -l /tmp/.sh_history", True, r"[1-9]"),
                 ("cat /root/.sh_history", False, "cannot open|No such"),
+                ("printf '/bin/touch\\n/tmp/first\\n/tmp/a name\\n' > /etc/next", True, ""),
                 ("echo renamed.example > /etc/hostname", True, ""),
                 ("echo export PATH=/nowhere > /etc/profile; echo export COLOUR=blue >> /etc/profile", True, ""))
         started("changed settings",
+                ("/bin/ls /tmp", True, "(?s)a name.*first|first.*a name"),
+                ("/bin/cat /etc/next", False, ""),
                 ("echo $COLOUR; pwd", True, "blue"),
                 ("uname -n", True, "renamed"),
                 ("cat /root/note", True, "kept"),

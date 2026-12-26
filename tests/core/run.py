@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import core_file  # noqa: E402
 
 MUTANTS = [
-    ("sum == crc ? NULL", "true ? NULL"),
+    ("sum == head.crc ? NULL", "true ? NULL"),
     ("bridge.linked; ms += 10", "false; ms += 10"),
     ("        card_give();\n        if (gowin_finish())", "        if (gowin_finish())"),
     ("    card_give();\n    if (wrong && gone)", "    if (wrong && gone)"),
@@ -30,9 +30,9 @@ MUTANTS = [
     ("        wrong = pass(part, true, attempt ? HOLD_SAFE : s_hold);\n        if (wrong)", "        wrong = pass(part, true, attempt ? HOLD_SAFE : s_hold);\n        if (false)"),
     ("n == left", "false"),
     ("at->in_run += n;", "at->in_run += 1;"),
-    ("word(part + 12) != GOWIN_IDCODE", "false"),
-    ("crc32_update(0, part, 16) != word(part + 16)", "false"),
-    ("s_count == RUNS", "false"),
+    ("head.about != GOWIN_IDCODE", "false"),
+    ("crc32_update(0, part, 16) == word(part + 16)", "true"),
+    ("file->count == RUNS", "false"),
     ("*gone = true;", ""),
     ("size > MOST", "false"),
     ("attempt ? HOLD_SAFE : s_hold", "s_hold"),
@@ -62,7 +62,7 @@ def build(folder, change=None):
     build.count += 1
     subprocess.run(["gcc", "-std=gnu11", "-shared", "-fPIC", "-O1", "-Wall", *([] if change else ["-Werror"]), "-fsanitize=bounds",
                     "-fsanitize-undefined-trap-on-error", "-I", ROOT + "/bl616/src", "-I", ROOT + "/bl616/jtag",
-                    path, HERE + "/host.c", ROOT + "/bl616/src/frame.c", "-o", lib], check=True)
+                    path, HERE + "/host.c", ROOT + "/bl616/src/play.c", ROOT + "/bl616/src/frame.c", "-o", lib], check=True)
     return C.CDLL(lib)
 
 

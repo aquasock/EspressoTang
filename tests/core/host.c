@@ -8,6 +8,7 @@
 #include "card.h"
 #include "core.h"
 #include "gowin.h"
+#include "play.h"
 
 volatile bridge_state_t bridge;
 
@@ -21,6 +22,13 @@ char events[4096], said[1024], printed[1024];
 unsigned char taken[1 << 20];
 unsigned taken_len, reads, passes;
 int card_mine, takes;
+
+// What the FPGA runs after a core was loaded; tests/play has one.
+void (*on_uart)(int tinynes);
+unsigned (*on_read)(unsigned char *to, unsigned most);
+void (*on_write)(const unsigned char *data, unsigned len);
+unsigned now_ms;
+char lines[4096];
 
 static void event(const char *name)
 {
@@ -36,6 +44,7 @@ void host_reset(void)
     taken_len = reads = passes = 0;
     card_mine = 0;
     bridge.linked = true;
+    lines[0] = 0;
 }
 
 int command_printf(const char *format, ...)
@@ -47,10 +56,17 @@ int command_printf(const char *format, ...)
     return 0;
 }
 
+void play_uart(bool tinynes) { event(tinynes ? "tinynes" : "espresso"); if (on_uart) on_uart(tinynes); }
+size_t play_read(uint8_t *out, size_t max) { return on_read ? on_read(out, max) : 0; }
+void play_write(const void *data, size_t len) { if (on_write) on_write(data, len); }
+uint32_t play_ms(void) { return now_ms; }
+void play_say(const char *line) { if (strlen(lines) + strlen(line) + 2 < sizeof(lines)) strcat(strcat(lines, line), "\n"); }
+
 void core_say(const char *text) { strcat(said, text); }
 
 void core_wait(unsigned ms)
 {
+    now_ms += ms;
     if (ms && bye_after >= 0 && (bye_after -= ms) <= 0)
         bridge.linked = false;
 }

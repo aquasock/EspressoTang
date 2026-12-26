@@ -218,10 +218,10 @@ under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick o
 
 `launcher` is [retro-go](https://github.com/ducalex/retro-go)'s, for choosing a game with a
 gamepad: a tab for each system there is a program for, favourites and what was played
-last. Games go into `/sd/roms/nes`, in folders if you like, and may be zipped; a cover is a
+last. Games go into `/sd/media/nes`, in folders if you like, and may be zipped; a cover is a
 PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size. Choosing
-one runs `nes GAME`, which for now only says which game it was given, and the launcher
-comes back at the same place. Its settings and lists are in `/sd/retro-go`.
+one runs `nes GAME`, and after the game the launcher comes back at the same place. Its
+settings and lists are in `/sd/retro-go`.
 
 | pad | keyboard or USB console | |
 |---|---|---|
@@ -231,6 +231,21 @@ comes back at the same place. Its settings and lists are in `/sd/retro-go`.
 | - and + | Shift-Tab and Tab | the tabs |
 | HOME | m | about, and Quit |
 | ZL or ZR | o | options |
+
+`nes GAME` plays a `.nes`, or a `.zip` with one, of at most 2 MB on
+[TinyNES](https://github.com/aquasock/TinyNES), an FPGA core and a player that are on the card as
+`/sd/cores/tinynes.core` and `/sd/cores/tinynes.play`. This system stops for it. The BL616 loads
+the core, gives it the player and the game, and has the FPGA load its flash again when the
+game is left with HOME and - held together, or if anything fails; RECONFIG works too. The
+launcher is then started again if the game was chosen there: what is in `/etc/next`, a line
+for the program and one for each argument, runs once before the shell. `bt core` says how the
+last game ended. It needs the wired pad, and the board started on a wall supply. What a game
+saves is lost for now. From a TinyNES checkout beside this one, the files are made with
+
+```sh
+tools/core_file.py ../TinyNES/build/ae350_soc/ae350_soc.fs tinynes.core
+tools/player_file.py ../TinyNES/build/firmware/apps/nes_play/tinynes-play.elf tinynes.play
+```
 
 `make` gets retro-go from GitHub the first time; `userland/launcher` has only what is
 changed for this system. `LAUNCHER_LOG=1`, exported, has it say what it does.
@@ -262,7 +277,8 @@ also tests Ethernet frames cut into messages, and that the BL616 never sends mor
 FPGA's buffer holds. `tools/share_test.py` tests `/dev/share` and `/dev/random` on the
 board, `tests/share/run.py` the code under them on the PC, and `tools/listen_test.py`, in
 Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
-cores on the PC, with a card and an FPGA that fail when asked. `tests/ssh/run.py` tests
+cores on the PC, with a card and an FPGA that fail when asked, and `tests/play/run.py` what it
+does for a game, against a TinyNES that takes programs as the real one does. `tests/ssh/run.py` tests
 the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
 the board's server.
 

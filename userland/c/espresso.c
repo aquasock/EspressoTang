@@ -19,7 +19,7 @@
 enum {
     READ = 0, WRITE = 1, OPEN = 2, CLOSE = 3, IOCTL = 4, EXIT = 5, SPAWN = 6,
     WAIT = 7, SEEK = 8, MKDIR = 9, UNLINK = 10, READDIR = 11, UPTIME = 12,
-    KILL = 16, TIME = 23, GETPID = 32, STAT = 34, RENAME = 38, SLEEP = 50,
+    KILL = 16, TIME = 23, GETCWD = 29, GETPID = 32, STAT = 34, RENAME = 38, SLEEP = 50,
     HEAP = 51, SYNC = 52,
 };
 
@@ -137,6 +137,19 @@ int rmdir(const char *path)
         return -1;
     }
     return _unlink(path);
+}
+
+char *getcwd(char *to, size_t size)
+{
+    const long length = checked(call(GETCWD, (long)to, size, 0, 0));
+    if (length < 0)
+        return NULL;
+    if ((size_t)length >= size) {
+        errno = ERANGE;
+        return NULL;
+    }
+    to[length] = 0;
+    return to;
 }
 
 void sync(void) { call(SYNC, 0, 0, 0, 0); }

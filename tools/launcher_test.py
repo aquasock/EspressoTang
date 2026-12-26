@@ -7,7 +7,7 @@
 Loads ELF first if given, else uses the kernel that is running. Needs a card
 and nobody at the gamepads. It puts a game of its own on the card and takes it,
 and what the launcher noted about it, away again. What is on the screen is for a
-person to see. The last lines are the verdicts. Half a minute.
+person to see. The last lines are the verdicts. Under a minute.
 """
 import argparse
 import re
@@ -16,7 +16,7 @@ import time
 
 import one_wire
 
-GAME = "/sd/roms/nes/ launcher test.nes"     # the first in the list
+GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
 UP, ENTER, MENU = b"\x1b[A", b"\r", b"m"
 
@@ -57,26 +57,26 @@ def main():
     if kept:
         sh.run(f"mv {CONFIG} {CONFIG}.kept")
     try:
-        sh.run(f"mkdir -p /sd/roms/nes; echo nothing > '{GAME}'")
+        sh.run(f"mkdir -p /sd/media/nes; echo nothing > '{GAME}'")
 
         start()
         keys(ENTER)                         # into the first tab
         keys(ENTER, wait=0.8)               # the game's menu, at New game
         ser.write(ENTER)
         try:
-            text = sh.wait(rb"bytes\r?\n", 5)
+            text = sh.wait(rb"with one\r?\n", 5)
         except OSError as problem:
             text = str(problem)
-        check("starts the game's program", f"nes: {GAME}, 8 bytes" in text, text)
-        keys(b"", wait=6)                   # it ends by itself
+        check("starts the game's program", f"nes: {GAME}: not a NES game" in text, text)
+        keys(b"", wait=11)                   # it ends by itself
         keys(ENTER, wait=0.8)               # the same game's menu again
         ser.write(ENTER)
         try:
-            text = sh.wait(rb"bytes\r?\n", 5)
+            text = sh.wait(rb"with one\r?\n", 5)
         except OSError as problem:
             text = str(problem)
-        check("comes back to the same game", f"nes: {GAME}, 8 bytes" in text, text)
-        keys(b"", wait=6)
+        check("comes back to the same game", f"nes: {GAME}: not a NES game" in text, text)
+        keys(b"", wait=11)
 
         keys(MENU, wait=0.8)
         keys(UP, UP, UP, UP, UP)            # over the top, to Quit at the end

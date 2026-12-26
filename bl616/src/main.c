@@ -19,6 +19,7 @@
 #include "flow.h"
 #include "frame.h"
 #include "input.h"
+#include "play.h"
 #include "store.h"
 #include "uart.h"
 #include "tang_ble.h"
@@ -88,6 +89,8 @@ static void replies(void *arg)
 
 void to_fpga(uint8_t type, const void *data, size_t len)
 {
+    if (playing())
+        return;
     if (xTaskGetCurrentTaskHandle() != s_reader) {
         write_fpga(type, data, len);
         return;
@@ -109,6 +112,34 @@ void core_wait(unsigned ms)
     vTaskDelay(ms ? pdMS_TO_TICKS(ms) : 0);
 }
 
+void play_uart(bool tinynes)
+{
+    xSemaphoreTake(s_uart_lock, portMAX_DELAY);
+    uart_speed(tinynes ? UART_TINYNES : UART_ESPRESSO);
+    xSemaphoreGive(s_uart_lock);
+}
+
+size_t play_read(uint8_t *out, size_t max)
+{
+    return uart_read(out, max);
+}
+
+void play_write(const void *data, size_t len)
+{
+    uart_write(data, len);
+}
+
+uint32_t play_ms(void)
+{
+    return bflb_mtimer_get_time_ms();
+}
+
+void play_say(const char *line)
+{
+    to_usb(line, strlen(line));
+    to_usb("\r\n", 2);
+}
+
 size_t status_text(char *out, size_t max)
 {
     const int n = snprintf(out, max,
@@ -127,7 +158,7 @@ static void from_fpga(void *arg)
     (void)arg;
     for (;;) {
         size_t n;
-        while ((n = uart_read(bytes, sizeof(bytes))))
+        while (!playing() && (n = uart_read(bytes, sizeof(bytes))))
             bridge_from_fpga(bytes, n);
         vTaskDelay(1);
     }

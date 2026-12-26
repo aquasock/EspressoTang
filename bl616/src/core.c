@@ -7,18 +7,16 @@
 
 #include "bridge.h"
 #include "card.h"
+#include "files.h"
 #include "frame.h"
 #include "gowin.h"
+#include "play.h"
 
-// The file is one head, and then the core's bytes:
-//   "ETC1", their number, their CRC-32, the FPGA's IDCODE, the head's CRC-32
-#define HEAD SECTOR_SIZE
-#define MAGIC 0x31435445u
+#define MAGIC 0x31435445u // "ETC1"
 #define LEAST 1024u
 #define MOST (16u << 20)
 
-#define RUNS 64
-#define PART 32 // sectors at a time
+#define RUNS 64 // of one file
 #define GOODBYE_MS 500
 
 // How long each clock of the FPGA's is made, first and then for a second try.
@@ -26,9 +24,13 @@
 #define HOLD_SAFE 16
 
 static struct {
-    uint32_t first, count;
-} s_runs[RUNS];
-static size_t s_count;
+    struct {
+        uint32_t first, count;
+    } runs[RUNS];
+    unsigned count;
+} s_files[FILES];
+static unsigned s_file; // the one whose places are being said
+static uint32_t s_game_size;
 static bool s_open;
 static volatile bool s_busy;
 static bool s_slow;
@@ -36,22 +38,17 @@ static unsigned s_hold = HOLD;
 static uint32_t s_seen[GOWIN_SEEN]; // of a first attempt that failed
 static const char *s_last = "none has been loaded since power-up";
 
-typedef struct {
-    size_t run;
-    uint32_t in_run;
-} place_t;
-
-// The next sectors of the file, at most `most`; how many, or 0.
-static uint32_t next(place_t *at, uint8_t *to, uint32_t most)
+uint32_t file_next(place_t *at, uint8_t *to, uint32_t most)
 {
-    while (at->run < s_count && at->in_run == s_runs[at->run].count) {
+    const typeof(s_files[0]) *file = &s_files[at->file];
+    while (at->run < file->count && at->in_run == file->runs[at->run].count) {
         at->run++;
         at->in_run = 0;
     }
-    if (at->run == s_count)
+    if (at->run == file->count)
         return 0;
-    const uint32_t left = s_runs[at->run].count - at->in_run, n = left < most ? left : most;
-    if (!card_read(to, s_runs[at->run].first + at->in_run, n))
+    const uint32_t left = file->runs[at->run].count - at->in_run, n = left < most ? left : most;
+    if (!card_read(to, file->runs[at->run].first + at->in_run, n))
         return 0;
     at->in_run += n;
     return n;
@@ -62,20 +59,30 @@ static uint32_t word(const uint8_t *p)
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+bool file_head(place_t *at, uint8_t *part, uint32_t magic, head_t *head)
+{
+    if (file_next(at, part, 1) != 1)
+        return false;
+    *head = (head_t){ word(part + 4), word(part + 8), word(part + 12) };
+    return word(part) == magic && crc32_update(0, part, 16) == word(part + 16);
+}
+
 // All of the core's bytes, to the FPGA too if `send`. NULL if they are right.
 static const char *pass(uint8_t *part, bool send, unsigned hold)
 {
-    place_t at = { 0, 0 };
-    if (next(&at, part, 1) != 1)
+    place_t at = { .file = FILE_CORE };
+    head_t head = { 0 };
+    const bool good = file_head(&at, part, MAGIC, &head);
+    if (at.in_run == 0)
         return "the card cannot be read";
-    const uint32_t size = word(part + 4), crc = word(part + 8);
-    if (word(part) != MAGIC || crc32_update(0, part, 16) != word(part + 16) || size < LEAST || size > MOST)
+    const uint32_t size = head.size;
+    if (!good || size < LEAST || size > MOST)
         return "the file is not a core";
-    if (word(part + 12) != GOWIN_IDCODE)
+    if (head.about != GOWIN_IDCODE)
         return "the core is for another FPGA";
     uint32_t sum = 0;
     for (uint32_t left = size; left;) {
-        const uint32_t sectors = next(&at, part, PART);
+        const uint32_t sectors = file_next(&at, part, PART);
         if (sectors == 0)
             return "the card cannot be read, or the file is cut short";
         const uint32_t n = left < sectors * SECTOR_SIZE ? left : sectors * SECTOR_SIZE;
@@ -85,7 +92,7 @@ static const char *pass(uint8_t *part, bool send, unsigned hold)
         left -= n;
         core_wait(0);
     }
-    return sum == crc ? NULL : "the file is damaged";
+    return sum == head.crc ? NULL : "the file is damaged";
 }
 
 static const char *load(uint8_t *part, bool *gone)
@@ -93,6 +100,8 @@ static const char *load(uint8_t *part, bool *gone)
     if (!card_take())
         return "the card does not answer";
     const char *wrong = pass(part, false, 0);
+    if (!wrong && s_files[FILE_PROGRAM].count)
+        wrong = play_check(part, s_game_size);
     if (wrong)
         return wrong;
     if (!gowin_open())
@@ -120,9 +129,16 @@ static const char *load(uint8_t *part, bool *gone)
     return "the FPGA did not take the core";
 }
 
+static void forget(void)
+{
+    for (unsigned i = 0; i < FILES; i++)
+        s_files[i].count = 0;
+    s_file = FILE_CORE;
+}
+
 static int go(void)
 {
-    if (s_count == 0)
+    if (s_files[FILE_CORE].count == 0 || !s_files[FILE_PROGRAM].count != !s_files[FILE_GAME].count)
         return 1;
     // While EspressoOS runs, the card is in use.
     for (int ms = 0; bridge.linked; ms += 10) {
@@ -138,20 +154,29 @@ static int go(void)
     memset(s_seen, 0, sizeof(s_seen));
     memset(gowin_seen, 0, sizeof(gowin_seen));
     uint8_t *memory = malloc(PART * SECTOR_SIZE + 32); // whole cache lines
-    const char *wrong = memory
-        ? load((uint8_t *)(((uintptr_t)memory + 31) & ~(uintptr_t)31), &gone) : "not enough memory";
-    free(memory);
+    uint8_t *part = (uint8_t *)(((uintptr_t)memory + 31) & ~(uintptr_t)31);
+    const char *wrong = memory ? load(part, &gone) : "not enough memory";
     card_give();
     if (wrong && gone)
         gowin_reload();
     gowin_close();
     s_last = wrong ? wrong : "the last one was started";
+    if (!wrong && s_files[FILE_PROGRAM].count) {
+        // A PC may have the FPGA load its flash meanwhile.
+        s_busy = false;
+        bool flash;
+        wrong = play_run(part, &flash);
+        s_last = wrong ? wrong : flash ? "the last game was left" : "the last game was cut off";
+        if (flash)
+            core_reload();
+    }
+    free(memory);
     if (wrong && !gone) {
         core_say("core: ");
         core_say(wrong);
         core_say("\n");
     }
-    s_count = 0;
+    forget();
     s_busy = false;
     return wrong != NULL;
 }
@@ -160,16 +185,17 @@ static int add(int argc, char **argv)
 {
     if (!s_open || argc < 4 || argc % 2)
         return 1;
+    typeof(s_files[0]) *file = &s_files[s_file];
     for (int i = 2; i < argc; i += 2) {
         const uint32_t first = strtoul(argv[i], NULL, 10), count = strtoul(argv[i + 1], NULL, 10);
-        if (count == 0 || s_count == RUNS) {
+        if (count == 0 || file->count == RUNS) {
             s_open = false;
-            s_count = 0;
+            forget();
             command_printf("core: the file is in too many pieces; copy it to an emptier card\n");
             return 1;
         }
-        s_runs[s_count].first = first;
-        s_runs[s_count++].count = count;
+        file->runs[file->count].first = first;
+        file->runs[file->count++].count = count;
     }
     return 0;
 }
@@ -190,8 +216,17 @@ int core_command(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "begin")) {
-        s_count = 0;
+        forget();
         s_open = true;
+        return 0;
+    }
+    if (!strcmp(argv[1], "program") && argc == 2 && s_open) {
+        s_file = FILE_PROGRAM;
+        return 0;
+    }
+    if (!strcmp(argv[1], "game") && argc == 3 && s_open) {
+        s_file = FILE_GAME;
+        s_game_size = strtoul(argv[2], NULL, 10);
         return 0;
     }
     if (!strcmp(argv[1], "hold") && argc == 3) {

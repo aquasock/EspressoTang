@@ -189,6 +189,9 @@ static int try_library(void)
     }
     check("directories", dir && !closedir(dir) && programs > 50 && itself == 1);
     check("no directory", !opendir("/none") && errno == ENOENT);
+    char here[64], small[1];
+    check("where it is", getcwd(here, sizeof here) == here && here[0] == '/' && !access(here, F_OK) &&
+          !getcwd(small, sizeof small) && errno == ERANGE);
     check("access and rmdir", !access("/bin/sh", X_OK) && access("/none", F_OK) && rmdir("/bin/sh") && errno == ENOTDIR);
 
     extern char **environ;
