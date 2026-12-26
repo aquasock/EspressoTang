@@ -13,6 +13,9 @@ module top (
     input wire sd_detect,
     inout wire i2c_scl,
     inout wire i2c_sda,
+    inout wire led_r,
+    inout wire led_g,
+    inout wire led_b,
     inout wire [31:0] ddr_dq,
     inout wire ddr_dqs0_p, inout wire ddr_dqs0_n,
     inout wire ddr_dqs1_p, inout wire ddr_dqs1_n,
@@ -1269,12 +1272,22 @@ module top (
     wire i2c_scl_low, i2c_sda_low;
     assign i2c_scl = i2c_scl_low ? 1'b0 : 1'bz;
     assign i2c_sda = i2c_sda_low ? 1'b0 : 1'bz;
+    // The status LED. Red and blue are on while READY and DONE, the pins of the
+    // configuration, are high; green is on while its pin is let go, and is never
+    // pulled low, as it has no resistor there. As plain outputs READY and DONE
+    // did nothing, so they are two-way pins.
+    wire [2:0] led_on;
+    wire led_drive;
+    IOBUF led_red (.O(), .IO(led_r), .I(led_on[2]), .OEN(!led_drive));
+    IOBUF led_green (.O(), .IO(led_g), .I(1'b1), .OEN(led_on[1] || !led_drive));
+    IOBUF led_blue (.O(), .IO(led_b), .I(led_on[0]), .OEN(!led_drive));
     ae350_sys soc (
         .bus_clk(bus_clk), .core_clk(core_clk), .pll_locked(cpu_lock), .run(cpu_run),
         .uart_tx(soc_tx), .uart_rx(cpu_run ? uart_rx : 1'b1),
         .sd_clk(sd_clk), .sd_cmd_o(sd_cmd_o), .sd_cmd_oe(sd_cmd_oe), .sd_cmd_i(sd_cmd),
         .sd_dat_o(sd_dat_o), .sd_dat_oe(sd_dat_oe), .sd_dat_i(sd_dat), .sd_detect(sd_detect),
         .scl_low(i2c_scl_low), .sda_low(i2c_sda_low), .scl_in(i2c_scl), .sda_in(i2c_sda),
+        .led_on(led_on), .led_drive(led_drive),
         .q_we(q_we), .q_waddr(q_waddr), .q_wdata(q_wdata), .q_wgray(q_wgray),
         .q_rgray(q_rgray), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot),
         .vid_enable(vid_enable), .vid_base(vid_base), .vid_base_tog(vid_base_tog),

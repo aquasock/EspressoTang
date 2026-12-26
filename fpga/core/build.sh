@@ -69,7 +69,7 @@ one() {
         --post-route "$vcmi/tools/ddr3_sta.py" >"$d/nextpnr.log" 2>&1 ||
         { echo "seed $s: FAIL nextpnr: $(grep -h ERROR "$d/nextpnr.log" | head -1)"; return; }
     grep -qE 'matched no objects|Cell .* not found' "$d/nextpnr.log" && { echo "seed $s: FAIL a constraint matched nothing"; return; }
-    "$oss_suite/py3bin/python3" -m apycula.gowin_pack -d "$gowin_family" \
+    "$oss_suite/py3bin/python3" -m apycula.gowin_pack -d "$gowin_family" --ready_as_gpio --done_as_gpio \
         --ddr3-context "$vcmi/fpga/ddr3/ddr3_balls.json" -o "$d/core.fs" "$d/ctrl-routed.json" >"$d/pack.log" 2>&1 ||
         { echo "seed $s: FAIL pack"; return; }
     (cd "$vcmi/tools" && python3 ddr3_image_check.py "$d/core.fs" --exact-lanes \

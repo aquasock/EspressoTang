@@ -176,6 +176,7 @@ pub fn init() -> KResult<Arc<DevFs>> {
     register(&devfs, "mouse", unsize!(Arc::new(crate::input::MouseDevice) => dyn Device))?;
     register(&devfs, "gamepad", unsize!(Arc::new(crate::input::PadDevice) => dyn Device))?;
     register(&devfs, "restart", unsize!(Arc::new(crate::restart::RestartDevice) => dyn Device))?;
+    register(&devfs, "led", unsize!(Arc::new(crate::led::Led) => dyn Device))?;
     register(&devfs, "i2c", unsize!(Arc::new(crate::i2c::I2cDevice) => dyn Device))?;
     register(&devfs, "i2cscan", unsize!(Arc::new(crate::i2c::ScanDevice) => dyn Device))?;
     register(&devfs, "rtc", unsize!(Arc::new(crate::i2c::clock::RtcDevice) => dyn Device))?;

@@ -21,3 +21,8 @@ i2c_mut_ack  FAIL    -DMUTANT_ACK tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_r
 i2c_mut_edge FAIL    -DMUTANT_NEEDLE tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_relay.v
 %synth       exts_i2c ../rtl/exts_i2c.sv
 i2c_gate     PASS    -DGATE tb_exts_i2c.sv @OUT@/exts_i2c_syn.v ../rtl/ahb_relay.v @CELLS_SIM@
+led          PASS    tb_exts_led.sv ../rtl/exts_led.sv
+led_mut_full FAIL    -DMUTANT_FULL tb_exts_led.sv ../rtl/exts_led.sv
+led_mut_tear FAIL    -DMUTANT_TEAR tb_exts_led.sv ../rtl/exts_led.sv
+%synth       exts_led ../rtl/exts_led.sv
+led_gate     PASS    -DGATE tb_exts_led.sv @OUT@/exts_led_syn.v @CELLS_SIM@

@@ -18,6 +18,7 @@ mod image;
 mod init;
 mod input;
 mod ktest;
+mod led;
 mod link;
 mod net;
 mod random;
@@ -52,6 +53,7 @@ extern "C" fn kernel_main() -> ! {
     link::start();
     net::start();
     i2c::start();
+    led::start();
     scheduler::spawn("init", init::run, 0, 0, scheduler::PRIO_DEFAULT).expect("init");
     scheduler::run()
 }

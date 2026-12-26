@@ -170,6 +170,14 @@ is also a gamepad, with its sticks' middle taken as it is plugged in; a nunchuck
 `i2c` says how the bus is, `i2c scan` lists the addresses that answer, and `i2c test 30`
 reads the clock for that long and compares. USB devices do not work in that port.
 
+The status LED is white when the system starts. `led COLOUR` changes it, to a name such
+as `red`, `dim` or `off` or to six hex digits such as `ff8000`, and `led` says what it
+is; programs use `/dev/led`. The other RGB LED belongs to the battery charger. The
+RECONFIG button beside the battery and speaker connectors restarts the board: the FPGA
+loads its core again and that starts the card's kernel. Its pin cannot be read by the
+core. It is not a clean restart, so what was not yet stored on the card is lost; `restart`
+is.
+
 The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
 twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
 until `bt radio on`, so a bad firmware can still be replaced over USB.

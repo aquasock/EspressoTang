@@ -19,7 +19,7 @@ use crate::vfs::devfs::Device;
 /// Which core this is. The one before it has no I2C, and stops the processor
 /// when its registers are looked for.
 const CORE: usize = 0xE800_0008;
-const WITH_I2C: u32 = u32::from_be_bytes(*b"TV02");
+const WITH_I2C: [u32; 2] = [u32::from_be_bytes(*b"TV02"), u32::from_be_bytes(*b"TV03")];
 
 const BASE: usize = 0xE803_0800;
 const ID: usize = 0;
@@ -65,7 +65,7 @@ fn set(register: usize, value: u32) {
 }
 
 pub fn present() -> bool {
-    unsafe { ptr::read_volatile(CORE as *const u32) == WITH_I2C && get(ID) == NAME }
+    unsafe { WITH_I2C.contains(&ptr::read_volatile(CORE as *const u32)) && get(ID) == NAME }
 }
 
 /// The lines are high: something with power is plugged in. Both are low in an

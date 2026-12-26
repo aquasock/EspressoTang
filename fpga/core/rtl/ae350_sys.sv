@@ -91,6 +91,10 @@ module ae350_sys #(
     input  wire          scl_in,
     input  wire          sda_in,
 
+    // the LED: red, green, blue
+    output wire [2:0]    led_on,
+    output wire          led_drive,
+
     // the DDR3 bridge's crossing to its PCLK half (ahb_ddr3_pclk), which
     // the top level places beside ddr3_ctl: registers on each side's clock,
     // the queue RAM's write port (q_we, q_waddr, q_wdata) on the bus clock,
@@ -374,17 +378,30 @@ module ae350_sys #(
         .s_hresp(snd_resp)
     );
     // The I2C bus is behind the same relay, at 0xe8030800, so that nothing more
-    // hangs on the processor's own select and ready.
-    wire snd_ok, snd_err, i2c_ok, i2c_err;
-    wire [31:0] snd_q, i2c_q;
-    assign snd_rdata = snd_addr[11] ? i2c_q : snd_q;
-    assign snd_ready = snd_ok & i2c_ok;
-    assign snd_resp = snd_err | i2c_err;
+    // hangs on the processor's own select and ready. The LED is at 0xe8030c00.
+    wire snd_ok, snd_err, i2c_ok, i2c_err, led_ok, led_err;
+    wire [31:0] snd_q, i2c_q, led_q;
+    assign snd_rdata = !snd_addr[11] ? snd_q : snd_addr[10] ? led_q : i2c_q;
+    assign snd_ready = snd_ok & i2c_ok & led_ok;
+    assign snd_resp = snd_err | i2c_err | led_err;
+    exts_led led (
+        .clk(bus_clk),
+        .resetn(resetn),
+        .haddr(snd_addr),
+        .hsel(snd_sel && snd_addr[11] && snd_addr[10]),
+        .hwrite(snd_write),
+        .hsize(snd_size),
+        .hwdata(snd_wdata),
+        .hrdata(led_q),
+        .hready(led_ok),
+        .hresp(led_err),
+        .on(led_on), .drive(led_drive)
+    );
     exts_i2c i2c (
         .clk(bus_clk),
         .resetn(resetn),
         .haddr(snd_addr),
-        .hsel(snd_sel && snd_addr[11]),
+        .hsel(snd_sel && snd_addr[11] && !snd_addr[10]),
         .hwrite(snd_write),
         .hsize(snd_size),
         .hwdata(snd_wdata),
@@ -450,7 +467,7 @@ module ae350_sys #(
     wire fb_ready;
     wire fb_force;
     wire cpu_owns;
-    exts_uart #(.UART_DIV2(UART_DIV2), .ID_VALUE(32'h54563032)) regs (   // "TV02": with the I2C bus
+    exts_uart #(.UART_DIV2(UART_DIV2), .ID_VALUE(32'h54563033)) regs (   // "TV03": with the I2C bus and the LED
         .clk(bus_clk),
         .resetn(resetn),
         .haddr(exts_addr),
