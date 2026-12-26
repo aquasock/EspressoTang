@@ -127,7 +127,7 @@ index b17a2f7..670a808 100644
  void rg_display_force_redraw(void);
  void rg_display_submit(const rg_surface_t *update, uint32_t flags);
 diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
-index 1dec0e1..49804ac 100644
+index 1dec0e1..6b8e0fb 100644
 --- a/components/retro-go/rg_gui.c
 +++ b/components/retro-go/rg_gui.c
 @@ -235,7 +235,11 @@ bool rg_gui_set_font(int index)
@@ -168,7 +168,29 @@ index 1dec0e1..49804ac 100644
  
              if (draw_width - x_offset < width) // Do not truncate glyphs
              {
-@@ -931,7 +942,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -687,7 +698,8 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
+ 
+     int box_x, box_y;
+     int box_width = box_padding * 2;
+-    int box_height = box_padding * 2 + (title ? font_height + 6 : 0);
++    const int title_height = font_height + 8; // The text has a row over and one under it; then a line
++    int box_height = box_padding * 2 + (title ? title_height : 0);
+     int inner_width = TEXT_RECT(title, 0).width;
+     int col1_width = -1;
+     int col2_width = -1;
+@@ -739,8 +751,9 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
+     {
+         int width = inner_width + row_padding_x * 2;
+         rg_gui_draw_text(x, y, width, title, gui.style.box_header, gui.style.box_background, RG_TEXT_ALIGN_CENTER);
+-        rg_gui_draw_rect(x, y + font_height, width, 6, 0, 0, gui.style.box_background);
+-        y += font_height + 6;
++        rg_gui_draw_rect(x, y + font_height + 2, width, 6, 0, 0, gui.style.box_background);
++        rg_gui_draw_rect(x, y + font_height + 4, width, 1, 0, 0, gui.style.box_border);
++        y += title_height;
+     }
+ 
+     int list_top_i = 0;
+@@ -931,7 +944,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
              else if (joystick & RG_KEY_DOWN) {
                  if (++sel > options_count - 1) sel = 0;
              }
@@ -180,7 +202,7 @@ index 1dec0e1..49804ac 100644
                  event = RG_DIALOG_CANCEL;
              }
              else if (joystick & RG_KEY_LEFT && callback) {
-@@ -2018,8 +2033,10 @@ void rg_gui_options_menu(void)
+@@ -2018,8 +2035,10 @@ void rg_gui_options_menu(void)
          #if RG_SCREEN_BACKLIGHT
          {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
          #endif
