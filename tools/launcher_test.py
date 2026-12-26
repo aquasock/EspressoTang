@@ -78,10 +78,14 @@ def main():
         check("comes back to the same game", f"nes: {GAME}: not a NES game" in text, text)
         keys(b"", wait=11)
 
-        # Enter is for the menu's Back, X and Esc close it too, and what is behind it stays.
+        # Closed by its Back, by X and by Esc, with what is behind it as it was.
         sh.pending = b""
-        keys(SETTINGS, ENTER, SETTINGS, SETTINGS, SETTINGS, BACK, SETTINGS, DOWN, UP, ENTER, wait=0.7)
-        check("Global Settings opens and closes", b"nes:" not in sh.pending and b"status=" not in sh.pending, sh.pending)
+        keys(SETTINGS, UP, ENTER, SETTINGS, SETTINGS, SETTINGS, BACK, wait=0.6)
+        keys(SETTINGS, wait=0.6)
+        for _ in range(10):                 # into each menu in it, and back
+            keys(ENTER, ENTER, DOWN, wait=0.4)
+        keys(ENTER, wait=0.6)               # Back, the last
+        check("Settings and its menus open and close", b"nes:" not in sh.pending and b"status=" not in sh.pending, sh.pending)
         keys(ENTER, wait=0.8)
         ser.write(ENTER)
         try:

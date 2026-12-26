@@ -507,7 +507,7 @@ index e98606e..7b1dc1b 100644
      }
  
 diff --git a/launcher/main/main.c b/launcher/main/main.c
-index c857b85..ff66baa 100644
+index c857b85..5c9490c 100644
 --- a/launcher/main/main.c
 +++ b/launcher/main/main.c
 @@ -13,10 +13,15 @@
@@ -521,7 +521,7 @@ index c857b85..ff66baa 100644
  
  static rg_app_t *app;
 +#ifdef RG_TARGET_ESPRESSO
-+void global_settings(void); // userland/launcher/port/settings.c
++void settings_menu(void); // userland/launcher/port/settings.c
 +#endif
  
  #define SETTING_WEBUI "HTTPFileServer"
@@ -578,7 +578,7 @@ index c857b85..ff66baa 100644
                  rg_gui_about_menu();
 +#ifdef RG_TARGET_ESPRESSO
 +            else if (joystick == RG_KEY_X)
-+                global_settings();
++                settings_menu();
 +#endif
              else
                  rg_gui_options_menu();
