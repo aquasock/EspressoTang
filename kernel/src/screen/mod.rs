@@ -3,11 +3,13 @@
 //! side for displays that cut the edges off.
 //!
 //! Writing only changes the terminal's grid. A task draws what differs into the
-//! page that is not shown and has the FPGA change pages between frames.
+//! page that is not shown and has the FPGA change pages between frames. While a
+//! program has the screen (fb.rs) that task leaves it alone.
 
 mod arrows;
 mod boxes;
 mod draw;
+mod fb;
 mod lumen;
 mod term;
 
@@ -18,6 +20,7 @@ use portable_atomic::{AtomicBool, Ordering::Relaxed};
 use crate::arch::{self, interrupts};
 use crate::scheduler;
 use term::{Cell, Term};
+pub use fb::ScreenNode;
 pub use term::{COLS, ROWS};
 
 const CTRL: *mut u32 = 0xE801_0000 as *mut u32;
@@ -73,6 +76,12 @@ fn pending() -> bool {
 }
 
 impl Display {
+    /// The pages are not as they were left: draw all of them.
+    fn forget(&mut self) {
+        self.known = [false; 2];
+        self.changes = 0;
+    }
+
     /// Draw what changed, and ask for the page it is on.
     fn draw(&mut self) {
         let changed = interrupts::critical_section(|| {
@@ -122,10 +131,15 @@ fn run(_: usize) {
     let display = unsafe { &mut *DISPLAY.0.get() };
     loop {
         if !pending() {
-            if display.changes != 0 {
-                enable();
-            }
-            display.draw();
+            fb::unless_taken(|as_left| {
+                if !as_left {
+                    display.forget();
+                }
+                if display.changes != 0 {
+                    enable();
+                }
+                display.draw();
+            });
         }
         scheduler::sleep_ms(PERIOD_MS);
     }
@@ -150,8 +164,7 @@ pub fn show_last() {
     let display = unsafe { &mut *DISPLAY.0.get() };
     shown();
     // The task may have been in the middle of a page.
-    display.known = [false; 2];
-    display.changes = 0;
+    display.forget();
     display.draw();
     shown();
     enable();

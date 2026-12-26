@@ -173,6 +173,7 @@ pub fn init() -> KResult<Arc<DevFs>> {
     register(&devfs, "net", unsize!(Arc::new(crate::net::NetDevice) => dyn Device))?;
     register(&devfs, "random", unsize!(Arc::new(crate::random::Random) => dyn Device))?;
     register_node(&devfs, "share", unsize!(Arc::new(crate::share::ShareNode) => dyn Inode))?;
+    register_node(&devfs, "fb", unsize!(Arc::new(crate::screen::ScreenNode) => dyn Inode))?;
     register(&devfs, "mouse", unsize!(Arc::new(crate::input::MouseDevice) => dyn Device))?;
     register(&devfs, "gamepad", unsize!(Arc::new(crate::input::PadDevice) => dyn Device))?;
     register(&devfs, "restart", unsize!(Arc::new(crate::restart::RestartDevice) => dyn Device))?;

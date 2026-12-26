@@ -268,6 +268,16 @@ THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 The box and arrow glyphs in `kernel/src/screen/boxes.rs` and `arrows.rs` are
 EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.
 
+## The C library under the programs in C
+
+The programs of `userland/c` are linked with newlib 4.5.0 and libgcc as they come,
+compiled, with the xPack GNU RISC-V GCC 15.2.0-1; neither is copied here. newlib is
+Copyright (c) Red Hat, Inc., the Regents of the University of California and others,
+under BSD and similar permissive licences: `COPYING.NEWLIB` in the toolchain's
+`distro-info/licenses/newlib-4.5.0.20241231` has all of them, and must go with a
+compiled kernel, which has these programs in it. libgcc is Copyright (c) Free Software
+Foundation, Inc., GPL-3.0-or-later with the GCC Runtime Library Exception.
+
 ## The BL616's firmware
 
 `bl616/` is this project's own, but for these:

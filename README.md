@@ -206,6 +206,16 @@ the Lumen font at twice its size, with a margin of 10 pixels, colours and no his
 stay on it. Programs are told its size, so a USB terminal of another width shows
 long lines being edited wrongly.
 
+A program can have the screen instead of the console by opening `/dev/fb`, one at a time:
+1280x720 pixels of 32 bits, in two pages that change between frames, which it draws in
+directly. The console gets the screen back when the program ends, however it ends, with
+what was said meanwhile. `fbtest` shows a test picture until HOME or Ctrl-C.
+
+Programs in C are in `userland/c`, a file each, and get newlib from the RISC-V GCC in
+the Tang-Build checkout beside this one; `espresso.h` has the screen, the gamepads and the
+clock. What they are linked with is under GPL-2.0-or-later or freer, so that a program
+under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick of the kernel.
+
 These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_test`,
 `i2c_test`, `listen_test`, `line_test` and `starts_test` go over SSH instead. The key is
 `~/.ssh/espressotang`, or the one that `KEY` names.
@@ -213,6 +223,7 @@ These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_te
 `tools/shell_test.py` tests the shell, its programs and the kernel under them on the
 board in about a minute. `tools/sd_test.py` tests the SD card driver, with the test
 files on the card; it writes only to free sectors and puts them back.
+`tools/fb_test.py` tests `/dev/fb` and the C library.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
 to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and
 `fsck.fat`, with power cuts in the middle of writes. `tools/i2c_test.py` tests the
@@ -249,5 +260,5 @@ and reference records. `.ai/bootstrap.md` says how to read it.
 
 ## Licence
 
-GPL-3.0-or-later; see `LICENSE` and `THIRD_PARTY.md`. The code in `bl616/` may also
+GPL-3.0-or-later, and GPL-2.0-or-later in `userland/c`; see `LICENSE` and `THIRD_PARTY.md`. The code in `bl616/` may also
 be linked with Bouffalo's closed libraries: `bl616/LICENSE-EXCEPTION`.
