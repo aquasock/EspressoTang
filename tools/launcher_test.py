@@ -82,7 +82,8 @@ def main():
         sh.pending = b""
         keys(SETTINGS, UP, ENTER, SETTINGS, SETTINGS, SETTINGS, BACK, wait=0.6)
         keys(SETTINGS, wait=0.6)
-        for _ in range(10):                 # into each menu in it, and back
+        keys(ENTER, UP, ENTER, DOWN, wait=0.4)  # General, whose Back is the last
+        for _ in range(9):                  # into each other menu in it, and back
             keys(ENTER, ENTER, DOWN, wait=0.4)
         keys(ENTER, wait=0.6)               # Back, the last
         check("Settings and its menus open and close", b"nes:" not in sh.pending and b"status=" not in sh.pending, sh.pending)
@@ -106,6 +107,15 @@ def main():
         check("quits", status == 0, f"{status} {text}")
         text = sh.run(f"cat {CONFIG}/recent.txt")[1]
         check("notes what was played, once", text.count(GAME) == 1, text)
+
+        start()
+        keys(SETTINGS, ENTER, ENTER, DOWN, RIGHT, wait=0.6)  # General: the clock on, an hour east
+        keys(BACK, BACK, wait=0.8)
+        ser.write(b"\x03")
+        sh.finish(5)
+        text = sh.run(f"cat {CONFIG}/global.json")[1]
+        check("the clock's settings are kept", re.search(r'"Clock":\s*(1|true)\b', text) and
+              re.search(r'"Timezone":\s*"UTC-01:00"', text), text)     # the sign is the other way round
 
         before = used()
         for _ in range(2):
