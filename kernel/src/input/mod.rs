@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Bluetooth keyboard, mouse and gamepads, as the BL616 reports them. The
-//! keyboard types at the console; the others are read as text from /dev.
+//! The Bluetooth keyboard, mouse and gamepads, as the BL616 reports them, and the
+//! gamepad on the Wii adapter. The keyboard types at the console; the others are
+//! read as text from /dev.
 
 mod keyboard;
 
@@ -12,6 +13,7 @@ use crate::prelude::*;
 use crate::vfs::devfs::Device;
 use keyboard::Keyboard;
 
+/// The Bluetooth pads; the one on the wire comes after them.
 pub const PADS: usize = 2;
 const MOUSE_LEN: usize = 8;
 const PAD_LEN: usize = 13;
@@ -29,13 +31,13 @@ struct Input {
     mouse: Mouse,
     /// As it came, from the byte after the number: connected, buttons, hat and
     /// four sticks.
-    pads: [[u8; PAD_LEN - 1]; PADS],
+    pads: [[u8; PAD_LEN - 1]; PADS + 1],
 }
 
 static INPUT: Mutex<Input> = Mutex::new(Input {
     keyboard: Keyboard::new(),
     mouse: Mouse { buttons: 0, pressed: 0, x: 0, y: 0, wheel: 0 },
-    pads: [[0; PAD_LEN - 1]; PADS],
+    pads: [[0; PAD_LEN - 1]; PADS + 1],
 });
 
 fn i16_at(data: &[u8], at: usize) -> i32 {
@@ -74,12 +76,17 @@ pub fn pad(data: &[u8]) {
     }
 }
 
+/// The pad on the Wii adapter, or none.
+pub fn wired(pad: Option<[u8; PAD_LEN - 1]>) {
+    INPUT.lock().pads[PADS] = pad.unwrap_or([0; PAD_LEN - 1]);
+}
+
 /// The BL616 has gone, and with it whatever was held.
 pub fn release() {
     let mut input = INPUT.lock();
     input.keyboard.report(&[0; keyboard::REPORT], 0, |_| ());
     input.mouse.buttons = 0;
-    input.pads = [[0; PAD_LEN - 1]; PADS];
+    input.pads[..PADS].fill([0; PAD_LEN - 1]);
 }
 
 /// A device's text, whole in one read.
@@ -113,7 +120,7 @@ impl Device for MouseDevice {
     }
 }
 
-/// /dev/gamepad: a line for each, "off" or "buttons hat lx ly rx ry", the buttons
+/// /dev/gamepad: a line for each, two for Bluetooth and then the wired one: "off" or "buttons hat lx ly rx ry", the buttons
 /// in hexadecimal. The bits, from the lowest: B A Y X L R ZL ZR, minus plus left
 /// stick, right stick, home, capture. The hat is 0 for up and clockwise to 7, and
 /// 8 at rest. The sticks go from 0 to 65535, right and down.

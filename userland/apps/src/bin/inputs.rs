@@ -23,7 +23,7 @@ pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
     let (mut x, mut y, mut wheel, mut clicks) = (0, 0, 0, [0; 3]);
     let mut first = true;
     loop {
-        let (mut mouse, mut pads) = ([0u8; 80], [0u8; 160]);
+        let (mut mouse, mut pads) = ([0u8; 80], [0u8; 240]);
         let mouse = read_file("/dev/mouse", &mut mouse);
         let pads = read_file("/dev/gamepad", &mut pads);
         let mut n = mouse.split_whitespace().map(|s| s.parse::<i32>().unwrap_or(0));
@@ -36,7 +36,7 @@ pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
             *count += pressed >> i & 1;
         }
         if !first {
-            print!("\x1b[3A");
+            print!("\x1b[4A");
         }
         first = false;
         print!("\rmouse  x {x}  y {y}  wheel {wheel}  clicks {} {} {}", clicks[0], clicks[1], clicks[2]);
@@ -47,7 +47,7 @@ pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
         }
         print!("\x1b[K\n");
         for (i, line) in pads.lines().enumerate() {
-            print!("\rpad {}  ", i + 1);
+            print!("\r{}  ", ["pad 1", "pad 2", "wired"].get(i).unwrap_or(&"pad"));
             let mut words = line.split_whitespace();
             let first = words.next().unwrap_or("off");
             if first == "off" {

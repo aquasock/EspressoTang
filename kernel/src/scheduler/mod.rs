@@ -126,6 +126,12 @@ pub fn yield_now() {
     unsafe { core::arch::asm!("ecall", in("a7") SYS_YIELD) };
 }
 
+/// What a yield does: the turn is over.
+pub fn end_turn() {
+    with_sched(|s| s.slice_remaining = 0);
+    set_need_resched();
+}
+
 /// Take the running task out for good. It is gone at the next switch, so the
 /// caller finishes its business with interrupts masked.
 pub fn mark_zombie(code: i32) {
@@ -290,6 +296,14 @@ pub fn unblock_task(tid: Tid) {
     });
 }
 
+/// From an interrupt: the task runs as it ends, if it is above the running one.
+pub fn wake(tid: Tid) {
+    unblock_task(tid);
+    if with_sched(|s| s.outranked()) == Some(true) {
+        set_need_resched();
+    }
+}
+
 /// Start the first task, on its own stack.
 pub fn run() -> ! {
     interrupts::disable();
@@ -328,6 +342,8 @@ pub fn preempt_switch(frame: &mut TrapFrame) {
     with_sched(|s| {
         let cur = s.current;
         s.reap_zombies_except(cur);
+        // One that is only interrupted keeps its place and the rest of its turn.
+        let turn_left = if s.outranked() { s.slice_remaining } else { 0 };
 
         let t = s.tasks.get_mut(&cur).expect("the running task is gone");
         t.context = *frame;
@@ -337,15 +353,20 @@ pub fn preempt_switch(frame: &mut TrapFrame) {
         }
         if t.state == TaskState::Running {
             t.state = TaskState::Ready;
+            t.turn_left = turn_left;
             if cur != IDLE_TID {
-                s.ready.push(cur);
+                let place = if turn_left != 0 { 0 } else { s.ready.len() };
+                s.ready.insert(place, cur);
             }
         }
 
         let next = policy::next_ready(s).unwrap_or(IDLE_TID);
         s.current = next;
-        s.slice_remaining = QUANTUM_TICKS;
         let t = s.tasks.get_mut(&next).unwrap();
+        s.slice_remaining = match core::mem::take(&mut t.turn_left) {
+            0 => QUANTUM_TICKS,
+            left => left,
+        };
         t.state = TaskState::Running;
         if next != cur {
             t.switches = t.switches.wrapping_add(1);

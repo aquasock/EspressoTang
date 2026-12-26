@@ -74,5 +74,6 @@ pub(super) fn interrupt() {
     if passed != 0 {
         crate::scheduler::tick(passed as u32);
     }
+    crate::i2c::poll();
     crate::tty::poll();
 }

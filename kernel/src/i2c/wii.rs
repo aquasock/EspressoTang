@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What is plugged into the Wii adapter, asked fifty times a second. After
-//! TinyTang's tang_wiipad.c.
+//! What is plugged into the Wii adapter, asked a hundred times a second. A Classic
+//! Controller is a gamepad. After TinyTang's tang_wiipad.c.
 
 use core::fmt::Write;
 
+use super::classic::Classic;
 use crate::arch::sync::Mutex;
+use crate::arch::timer;
+use crate::input;
 use crate::prelude::*;
-use crate::scheduler::sleep_ms;
+use crate::scheduler::{sleep_ms, sleep_until_tick};
 use crate::vfs::devfs::Device;
 
 const DEVICE: u8 = 0x52;
@@ -16,7 +19,7 @@ const FORMAT: u8 = 0xfe;
 /// another format.
 const WHOLE: u8 = 3;
 /// Failed reads in a row that mean it has gone.
-const GONE: u32 = 3;
+const GONE: u32 = 5;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -70,13 +73,16 @@ fn wake() -> KResult<(Kind, [u8; 6])> {
 /// Its reports, until it has gone or another is in its place.
 fn follow(kind: Kind) {
     let len = if kind == Kind::Classic { 8 } else { 6 };
-    let mut failed = 0;
+    let (mut failed, mut classic, mut next) = (0, None, timer::ticks());
     while failed < GONE {
         let mut report = [0; 8];
         match super::read(DEVICE, 0, &mut report[..len]) {
             Ok(()) if report[..len].iter().all(|&b| b == 0xff) => return,
             Ok(()) => {
                 failed = 0;
+                if kind == Kind::Classic {
+                    input::wired(Some(classic.get_or_insert_with(|| Classic::new(&report)).pad(&report)));
+                }
                 let mut wii = WII.lock();
                 wii.report = report;
                 wii.reports = wii.reports.wrapping_add(1);
@@ -86,7 +92,8 @@ fn follow(kind: Kind) {
                 WII.lock().failed += 1;
             }
         }
-        sleep_ms(20);
+        next = (next + 1).max(timer::ticks());
+        sleep_until_tick(next);
     }
 }
 
@@ -101,6 +108,9 @@ pub fn run(_: usize) {
                 }
                 if kind != Kind::Unknown {
                     follow(kind);
+                    // At once, so that nothing stays held.
+                    input::wired(None);
+                    WII.lock().kind = Kind::Nothing;
                 }
             } else {
                 WII.lock().kind = Kind::Nothing;

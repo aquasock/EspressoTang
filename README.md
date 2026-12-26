@@ -102,7 +102,8 @@ itself. Two LE devices (keyboard, mouse, combo) and two gamepads (Bluetooth Clas
 can be connected. Used so far: Logitech M750, Rii K06, and an 8BitDo pad in Switch
 mode. The keyboard types into the console, with a US layout. `/dev/mouse` and
 `/dev/gamepad` give the mouse and the pads to programs, and `inputs` shows them
-live. The pairings are in the BL616's own flash, which updates leave alone.
+live. A Wii Classic Controller on the USB-A port is the third gamepad there, and works in
+Wi-Fi mode too. The pairings are in the BL616's own flash, which updates leave alone.
 
 Bluetooth and Wi-Fi share one antenna and were not reliable together (records BRD-008
 and BRD-010), so only one of them runs, from one power-up to the next. It is Bluetooth
@@ -153,10 +154,10 @@ D-, for an Adafruit DS3231 clock and, behind it on the same wires, Adafruit's Wi
 adapter. Nothing else is needed between them. Plug them in with the power off. The board takes
 its time from the clock when it starts, and files on the card get it. `date` shows it, and
 `date -s "2026-12-25 19:30:00"` sets both, in UTC; `/dev/rtc` is the clock itself, in
-seconds since 1970. `wii` shows what the controller in the adapter sends, which nothing uses
-yet; a nunchuck and a Classic Controller are known. `i2c` says how the bus is, `i2c scan`
-lists the addresses that answer, and `i2c test 30` reads the clock for that long and
-compares. USB devices do not work in that port.
+seconds since 1970. `wii` shows what the controller in the adapter sends. A Classic Controller
+is also a gamepad, with its sticks' middle taken as it is plugged in; a nunchuck is not.
+`i2c` says how the bus is, `i2c scan` lists the addresses that answer, and `i2c test 30`
+reads the clock for that long and compares. USB devices do not work in that port.
 
 The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
 twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
@@ -180,7 +181,8 @@ files on the card; it writes only to free sectors and puts them back.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
 to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and
 `fsck.fat`, with power cuts in the middle of writes. `tools/i2c_test.py` tests the
-clock and the Wii adapter, and `tests/clock/run.py` the clock's dates on the PC.
+clock and the Wii adapter, and on the PC `tests/clock/run.py` the clock's dates and
+`tests/pad/run.py` how a Classic Controller becomes a gamepad.
 `tools/home_test.py` tests what is kept on the card, over several restarts, and `tools/starts_test.py` the record of
 starts, and `tests/elf` (`cargo run --release` there) tests the program loader on the
 PC. `tools/start_test.py <core.fs>` tests how the board starts by itself, and on the PC

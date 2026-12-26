@@ -7,7 +7,8 @@
 Uses the kernel that is running, with both plugged in and a controller in the
 adapter. Sets the board's clock from this PC's, which must be right. The clock is
 then read without a pause, for 30 seconds or as told, while the kernel asks the
-controller fifty times a second. The last lines are the verdicts.
+controller a hundred times a second; and the controller is asked beside programs
+that never pause. The last lines are the verdicts.
 """
 import re
 import sys
@@ -70,12 +71,23 @@ def main():
     reads = re.search(r"clock: (\d+) reads, (\d+) failed, (\d+) wrong", text)
     check("the clock read without a pause", reads and int(reads[1]) > 10 * seconds and reads[2] == reads[3] == "0", text)
     grew = {k: end.get(k, -1) - start.get(k, 0) for k in start}
-    check("the controller reported meanwhile", grew.get("reports", 0) > 20 * seconds, f"{grew.get('reports')} in {took:.0f} s")
+    check("the controller reported meanwhile", grew.get("reports", 0) > 90 * seconds, f"{grew.get('reports')} in {took:.0f} s")
+    pads = re.findall(r"^(off|[0-9a-f]{4}(?: \d+){5})\r?$", said("cat /dev/gamepad"), re.M)
+    check("the wired gamepad has the third line", len(pads) == 3 and (pads[2] != "off") == (kind and kind[1] == "classic"), str(pads))
+    said("misbehave spin &")
+    said("misbehave spin &")
+    ticks = [(counts(said("i2c")), time.monotonic()), time.sleep(5), (counts(said("i2c")), time.monotonic())]
+    spinning = re.findall(r"^ *(\d+) .*misbehave", said("ps"), re.M)
+    said("kill " + " ".join(spinning))
+    check("they are gone", len(spinning) == 2 and "misbehave" not in said("ps"), str(spinning))
+    rate = (ticks[2][0]["reports"] - ticks[0][0]["reports"]) / (ticks[2][1] - ticks[0][1])
+    check("and beside two busy programs", rate > 90, f"{rate:.0f} a second")
     for name in ("not acknowledged", "clock held", "data held", "failed", "found"):
         check(f"nothing new under {name!r}", grew.get(name) == 0, str(grew))
     print()
     for name, ok, detail in results:
         print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": {detail!r}"))
+    print(f"beside two busy programs: {rate:.0f} reports a second")
     print(f"clock: {reads[1] if reads else 0} reads; controller: {grew.get('reports')} reports; {grew.get('transfers')} transfers")
     good = all(ok for _, ok, _ in results)
     print("PASS" if good else "FAIL")

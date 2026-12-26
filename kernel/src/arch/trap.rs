@@ -60,7 +60,7 @@ extern "C" fn trap_handler(frame: &mut TrapFrame) {
         (ECALL_FROM_M, call) if in_kernel => match call {
             SYS_YIELD => {
                 frame.mepc += 4;
-                scheduler::set_need_resched();
+                scheduler::end_turn();
             }
             SYS_RETURN => *frame = unsafe { *(frame.x[10] as *const TrapFrame) },
             SYS_PROBE => frame.mepc += 4,

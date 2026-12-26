@@ -2,6 +2,7 @@
 //! The I2C bus on the dock's USB-A port, through the core's controller
 //! (fpga/core/rtl/exts_i2c.sv), with one transfer at a time.
 
+mod classic;
 pub mod clock;
 mod ds3231;
 pub mod wii;
@@ -12,6 +13,7 @@ use core::ptr;
 use crate::arch::sync::Mutex;
 use crate::prelude::*;
 use crate::scheduler;
+use crate::scheduler::task::Tid;
 use crate::vfs::devfs::Device;
 
 /// Which core this is. The one before it has no I2C, and stops the processor
@@ -44,6 +46,7 @@ struct Bus {
     /// comes back at once never lets a waiting one in.
     asked: u32,
     served: u32,
+    waiting: Vec<Tid>,
     transfers: u32,
     refused: u32,
     late: u32,
@@ -51,7 +54,7 @@ struct Bus {
     freed: u32,
 }
 
-static BUS: Mutex<Bus> = Mutex::new(Bus { asked: 0, served: 0, transfers: 0, refused: 0, late: 0, held: 0, freed: 0 });
+static BUS: Mutex<Bus> = Mutex::new(Bus { asked: 0, served: 0, waiting: Vec::new(), transfers: 0, refused: 0, late: 0, held: 0, freed: 0 });
 
 fn get(register: usize) -> u32 {
     unsafe { ptr::read_volatile((BASE + 4 * register) as *const u32) }
@@ -71,15 +74,35 @@ pub fn powered() -> bool {
     present() && get(STATUS) & (BUSY | SCL | SDA) != 0
 }
 
+/// The task that waits for its command to end.
+static RUNNING: Mutex<Option<Tid>> = Mutex::new(None);
+
+/// The timer calls this every millisecond.
+pub fn poll() {
+    let mut running = RUNNING.lock();
+    if let Some(tid) = *running {
+        if get(STATUS) & BUSY == 0 {
+            *running = None;
+            scheduler::wake(tid);
+        }
+    }
+}
+
 /// Run a command; the controller ends every one, whatever the bus does.
 fn command(word: u32) -> u32 {
     set(COMMAND, word);
     loop {
-        let status = get(STATUS);
-        if status & BUSY == 0 {
-            return status;
+        {
+            let mut running = RUNNING.lock();
+            let status = get(STATUS);
+            if status & BUSY == 0 {
+                *running = None;
+                return status;
+            }
+            *running = Some(scheduler::current());
+            scheduler::block_current_noswitch();
         }
-        scheduler::sleep_ms(1);
+        scheduler::yield_now();
     }
 }
 
@@ -93,8 +116,18 @@ fn transfer(what: u32, device: u8, register: u8, len: usize, data: &mut [u8; MOS
         bus.asked = bus.asked.wrapping_add(1);
         bus.asked.wrapping_sub(1)
     };
-    while BUS.lock().served != turn {
-        scheduler::sleep_ms(1);
+    loop {
+        {
+            let mut bus = BUS.lock();
+            if bus.served == turn {
+                break;
+            }
+            let tid = scheduler::current();
+            bus.waiting.retain(|&t| t != tid);
+            bus.waiting.push(tid);
+            scheduler::block_current_noswitch();
+        }
+        scheduler::yield_now();
     }
     let word = what | (len as u32) << 16 | (register as u32) << 8 | device as u32;
     let start = || {
@@ -118,6 +151,7 @@ fn transfer(what: u32, device: u8, register: u8, len: usize, data: &mut [u8; MOS
     }
     let mut bus = BUS.lock();
     bus.served = bus.served.wrapping_add(1);
+    bus.waiting.drain(..).for_each(scheduler::unblock_task);
     bus.transfers = bus.transfers.wrapping_add(1);
     bus.refused += (status & NACK != 0) as u32;
     bus.late += (status & LATE != 0) as u32;
@@ -151,7 +185,9 @@ pub fn write(device: u8, register: u8, bytes: &[u8]) -> KResult<()> {
 
 pub fn start() {
     if present() {
-        scheduler::spawn("wii", wii::run, 0, 0, scheduler::PRIO_DEFAULT).expect("wii");
+        BUS.lock().waiting.reserve(8);
+        // Above the programs, so that a busy one does not hold a report up.
+        scheduler::spawn("wii", wii::run, 0, 0, scheduler::PRIO_DEFAULT + 2).expect("wii");
     }
 }
 

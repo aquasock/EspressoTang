@@ -29,6 +29,8 @@ pub struct Task {
     pub switches: u32,
     pub(super) start_entry: fn(usize),
     pub(super) start_arg: usize,
+    /// Ticks left of the turn that a task above it cut short, or 0.
+    pub(super) turn_left: u32,
 }
 
 unsafe impl Send for Task {}
@@ -68,6 +70,7 @@ impl Task {
             switches: 0,
             start_entry: entry,
             start_arg: arg,
+            turn_left: 0,
         }))
     }
 
