@@ -14,3 +14,10 @@ relay_mut_rd FAIL    -DMUTANT_READY tb_ahb_relay.sv ../rtl/ahb_relay.v ../rtl/i2
 relay_mut_er FAIL    -DMUTANT_RESP tb_ahb_relay.sv ../rtl/ahb_relay.v ../rtl/i2s_out.sv
 bist         PASS    tb_bist.v ../rtl/ddr3_bist.v
 bist_mut_cnt FAIL    -DMUT_RCNT tb_bist.v ../rtl/ddr3_bist.v
+i2c          PASS    tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_relay.v
+i2c_mut_scl  FAIL    -DMUTANT_BLIND tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_relay.v
+i2c_mut_gap  FAIL    -DMUTANT_PAUSE tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_relay.v
+i2c_mut_ack  FAIL    -DMUTANT_ACK tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_relay.v
+i2c_mut_edge FAIL    -DMUTANT_NEEDLE tb_exts_i2c.sv ../rtl/exts_i2c.sv ../rtl/ahb_relay.v
+%synth       exts_i2c ../rtl/exts_i2c.sv
+i2c_gate     PASS    -DGATE tb_exts_i2c.sv @OUT@/exts_i2c_syn.v ../rtl/ahb_relay.v @CELLS_SIM@

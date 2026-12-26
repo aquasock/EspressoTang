@@ -10,8 +10,10 @@ mod console;
 #[macro_use]
 mod prelude;
 mod arch;
+mod calendar;
 mod fs;
 mod heap;
+mod i2c;
 mod image;
 mod init;
 mod input;
@@ -48,6 +50,7 @@ extern "C" fn kernel_main() -> ! {
     screen::start();
     link::start();
     net::start();
+    i2c::start();
     scheduler::spawn("init", init::run, 0, 0, scheduler::PRIO_DEFAULT).expect("init");
     scheduler::run()
 }

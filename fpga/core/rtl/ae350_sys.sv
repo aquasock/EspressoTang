@@ -85,6 +85,12 @@ module ae350_sys #(
     input  wire [3:0]    sd_dat_i,
     input  wire          sd_detect,
 
+    // the I2C bus's pins, open drain: 1 pulls the line low
+    output wire          scl_low,
+    output wire          sda_low,
+    input  wire          scl_in,
+    input  wire          sda_in,
+
     // the DDR3 bridge's crossing to its PCLK half (ahb_ddr3_pclk), which
     // the top level places beside ddr3_ctl: registers on each side's clock,
     // the queue RAM's write port (q_we, q_waddr, q_wdata) on the bus clock,
@@ -367,19 +373,39 @@ module ae350_sys #(
         .s_hready(snd_ready),
         .s_hresp(snd_resp)
     );
+    // The I2C bus is behind the same relay, at 0xe8030800, so that nothing more
+    // hangs on the processor's own select and ready.
+    wire snd_ok, snd_err, i2c_ok, i2c_err;
+    wire [31:0] snd_q, i2c_q;
+    assign snd_rdata = snd_addr[11] ? i2c_q : snd_q;
+    assign snd_ready = snd_ok & i2c_ok;
+    assign snd_resp = snd_err | i2c_err;
+    exts_i2c i2c (
+        .clk(bus_clk),
+        .resetn(resetn),
+        .haddr(snd_addr),
+        .hsel(snd_sel && snd_addr[11]),
+        .hwrite(snd_write),
+        .hsize(snd_size),
+        .hwdata(snd_wdata),
+        .hrdata(i2c_q),
+        .hready(i2c_ok),
+        .hresp(i2c_err),
+        .scl_low(scl_low), .sda_low(sda_low), .scl_in(scl_in), .sda_in(sda_in)
+    );
     i2s_out #(.DEPTH_BITS(13)) sound (
         .clk(bus_clk),
         .resetn(resetn),
         .haddr(snd_addr),
         .htrans(2'b10),
-        .hsel(snd_sel),
+        .hsel(snd_sel && !snd_addr[11]),
         .hwrite(snd_write),
         .hsize(snd_size),
         .hwdata(snd_wdata),
-        .hready_in(snd_ready),
-        .hrdata(snd_rdata),
-        .hready(snd_ready),
-        .hresp(snd_resp),
+        .hready_in(snd_ok),
+        .hrdata(snd_q),
+        .hready(snd_ok),
+        .hresp(snd_err),
         .audio_toggle(aud_toggle),
         .audio_left(aud_left),
         .audio_right(aud_right),
@@ -424,7 +450,7 @@ module ae350_sys #(
     wire fb_ready;
     wire fb_force;
     wire cpu_owns;
-    exts_uart #(.UART_DIV2(UART_DIV2), .ID_VALUE(32'h54563031)) regs (   // "TV01"
+    exts_uart #(.UART_DIV2(UART_DIV2), .ID_VALUE(32'h54563032)) regs (   // "TV02": with the I2C bus
         .clk(bus_clk),
         .resetn(resetn),
         .haddr(exts_addr),

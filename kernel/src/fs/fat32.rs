@@ -20,6 +20,7 @@ use portable_atomic_util::Weak;
 
 use crate::arch::sync::Mutex;
 use crate::arch::timer::{uptime_ms, wall_us};
+use crate::calendar::{self, Date};
 use crate::prelude::*;
 use crate::sd::{self, SECTOR};
 use crate::vfs::inode::{
@@ -848,33 +849,25 @@ fn name_entries(name: &str, taken: &BTreeSet<[u8; 11]>) -> KResult<Vec<[u8; ENTR
 
 /// Seconds since 1970 of a FAT date and time, which have no time zone.
 fn unix_time(date: u32, time: u32) -> u64 {
-    let (year, month, day) = (1980 + (date >> 9), date >> 5 & 0xf, date & 0x1f);
+    let (month, day) = (date >> 5 & 0xf, date & 0x1f);
     if !(1..=12).contains(&month) || day == 0 {
         return 0;
     }
-    // Days in the months before, in a year that starts in March.
-    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
-    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1 - 719_468;
-    days as u64 * 86400 + ((time >> 11) * 3600 + (time >> 5 & 0x3f) * 60 + (time & 0x1f) * 2) as u64
+    calendar::seconds(Date {
+        year: 1980 + (date >> 9), month, day,
+        hour: time >> 11, minute: time >> 5 & 0x3f, second: (time & 0x1f) * 2,
+    })
 }
 
 /// An entry's time and date of a moment; none before 1980, when the clock was
 /// not set.
 fn fat_time(seconds: u64) -> [u8; 4] {
-    let days = (seconds / 86400) as u32 + 719_468;
-    let (era, day) = (days / 146_097, days % 146_097);
-    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * day + 2) / 153;            // from March
-    let day = day - (153 * month + 2) / 5 + 1;
-    let (year, month) = if month < 10 { (year, month + 3) } else { (year + 1, month - 9) };
-    let year = era * 400 + year;
-    if !(1980..2108).contains(&year) {
+    let at = calendar::date(seconds);
+    if !(1980..2108).contains(&at.year) {
         return [0; 4];
     }
-    let second = (seconds % 86400) as u32;
-    let time = (second / 3600) << 11 | (second / 60 % 60) << 5 | second % 60 / 2;
-    let date = (year - 1980) << 9 | month << 5 | day;
+    let time = at.hour << 11 | at.minute << 5 | at.second / 2;
+    let date = (at.year - 1980) << 9 | at.month << 5 | at.day;
     (date << 16 | time).to_le_bytes()
 }
 

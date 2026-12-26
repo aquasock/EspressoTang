@@ -26,7 +26,7 @@
 #define TV_UART_RX_FRAME   0x10u /* a byte had no stop bit; sticky */
 #define TV_UART_RX_VALID   0x100u /* TV_UART_RX bits 7:0 hold a byte */
 
-#define TV_ID_VALUE        0x54563031u /* "TV01" */
+#define TV_ID_VALUE        0x54563032u /* "TV02" */
 
 /* The video unit (fpga/ae350_ddr3/exts_video.sv, video_ddr3.v): 1280x720 at
  * 60 Hz on HDMI from a frame buffer in the DDR3, pixel (x, y) the 32-bit

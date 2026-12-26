@@ -1,15 +1,77 @@
 #![no_std]
 #![no_main]
 
-use libc::{gettimeofday, println, timeval, uptime_ms};
+use libc::{arg, close, gettimeofday, open, println, settimeofday, timeval, uptime_ms, write, O_WRONLY};
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/// "YYYY-MM-DD HH:MM[:SS]" in UTC, or "@SECONDS" since 1970.
+fn parse(text: &str) -> Option<u64> {
+    if let Some(seconds) = text.strip_prefix('@') {
+        return seconds.parse().ok();
+    }
+    let (date, time) = text.trim().split_once([' ', 'T'])?;
+    let mut n = date.splitn(3, '-').chain(time.splitn(3, ':')).map(|s| s.parse::<u64>().ok());
+    let mut next = || n.next()?;
+    let (year, month, day, hour, minute) = (next()?, next()?, next()?, next()?, next()?);
+    let second = if time.matches(':').count() == 2 { next()? } else { 0 };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let most = match month {
+        2 => 28 + leap as u64,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    if !(2000..2200).contains(&year) || !(1..=most).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1 - 719468;
+    Some(days * 86400 + hour * 3600 + minute * 60 + second)
+}
+
+/// The clock chip, and with it the system's time; that alone without a chip.
+fn set(seconds: u64) -> i32 {
+    let fd = open("/dev/rtc", O_WRONLY) as i32;
+    let mut digits = [0u8; 20];
+    let (mut at, mut n) = (digits.len(), seconds);
+    while at == digits.len() || n != 0 {
+        at -= 1;
+        digits[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+    }
+    let kept = fd >= 0 && write(fd, &digits[at..]) > 0;
+    close(fd);
+    if kept {
+        return 0;
+    }
+    if seconds > i32::MAX as u64 || settimeofday(&timeval { tv_sec: seconds as i32, tv_usec: 0 }) != 0 {
+        println!("date: the time was not set");
+        return 1;
+    }
+    println!("date: the clock on the I2C bus was not set, so this lasts until the power is cut");
+    0
+}
+
 #[no_mangle]
-pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
+pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
+    if argc > 1 {
+        let word = |i| if i < argc { unsafe { arg(argv, i) } } else { "" };
+        match parse(word(2)) {
+            Some(seconds) if argc == 3 && word(1) == "-s" => {
+                if set(seconds) != 0 {
+                    return 1;
+                }
+            }
+            _ => {
+                println!("usage: date [-s \"YYYY-MM-DD HH:MM:SS\" | -s @SECONDS], in UTC");
+                return 2;
+            }
+        }
+    }
     let mut tv = timeval { tv_sec: 0, tv_usec: 0 };
     let res = gettimeofday(&mut tv);
 

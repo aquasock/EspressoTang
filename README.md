@@ -148,6 +148,16 @@ it is curve25519-sha256. The host key is in `/etc/ssh` on the card, not encrypte
 whoever has the card has it. Logins are in `/tmp/sshd.log`. `kill` stops the server until
 the next power-up, or until `sshd &`.
 
+The dock's USB-A port that is wired to the FPGA is an I2C bus, with SDA on D+ and SCL on
+D-, for an Adafruit DS3231 clock and, behind it on the same wires, Adafruit's Wii Nunchuck
+adapter. Nothing else is needed between them. Plug them in with the power off. The board takes
+its time from the clock when it starts, and files on the card get it. `date` shows it, and
+`date -s "2026-12-25 19:30:00"` sets both, in UTC; `/dev/rtc` is the clock itself, in
+seconds since 1970. `wii` shows what the controller in the adapter sends, which nothing uses
+yet; a nunchuck and a Classic Controller are known. `i2c` says how the bus is, `i2c scan`
+lists the addresses that answer, and `i2c test 30` reads the clock for that long and
+compares. USB devices do not work in that port.
+
 The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
 twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
 until `bt radio on`, so a bad firmware can still be replaced over USB.
@@ -169,8 +179,9 @@ board in about a minute. `tools/sd_test.py` tests the SD card driver, with the t
 files on the card; it writes only to free sectors and puts them back.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
 to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and
-`fsck.fat`, with power cuts in the middle of writes. `tools/home_test.py` tests what is
-kept on the card, over several restarts, and `tools/starts_test.py` the record of
+`fsck.fat`, with power cuts in the middle of writes. `tools/i2c_test.py` tests the
+clock and the Wii adapter, and `tests/clock/run.py` the clock's dates on the PC.
+`tools/home_test.py` tests what is kept on the card, over several restarts, and `tools/starts_test.py` the record of
 starts, and `tests/elf` (`cargo run --release` there) tests the program loader on the
 PC. `tools/start_test.py <core.fs>` tests how the board starts by itself, and on the PC
 `tests/boot/run.py` tests the boot ROM's side of the card and

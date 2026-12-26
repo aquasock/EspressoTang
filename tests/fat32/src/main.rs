@@ -14,6 +14,8 @@ extern crate alloc;
 #[macro_use]
 #[path = "../../../kernel/src/prelude.rs"]
 mod prelude;
+#[path = "../../../kernel/src/calendar.rs"]
+mod calendar;
 
 mod arch {
     pub mod timer {

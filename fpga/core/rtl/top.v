@@ -11,6 +11,8 @@ module top (
     inout wire sd_cmd,
     inout wire [3:0] sd_dat,
     input wire sd_detect,
+    inout wire i2c_scl,
+    inout wire i2c_sda,
     inout wire [31:0] ddr_dq,
     inout wire ddr_dqs0_p, inout wire ddr_dqs0_n,
     inout wire ddr_dqs1_p, inout wire ddr_dqs1_n,
@@ -1263,11 +1265,16 @@ module top (
     // under soc is on the bus clock and is placed beside the AE350 macro
     // (tools/ae350_place.py); the bridge's PCLK half, xport, is not under it,
     // nor is its queue RAM, though written on bus_clk.
+    // the I2C bus on the USB-A port, open drain
+    wire i2c_scl_low, i2c_sda_low;
+    assign i2c_scl = i2c_scl_low ? 1'b0 : 1'bz;
+    assign i2c_sda = i2c_sda_low ? 1'b0 : 1'bz;
     ae350_sys soc (
         .bus_clk(bus_clk), .core_clk(core_clk), .pll_locked(cpu_lock), .run(cpu_run),
         .uart_tx(soc_tx), .uart_rx(cpu_run ? uart_rx : 1'b1),
         .sd_clk(sd_clk), .sd_cmd_o(sd_cmd_o), .sd_cmd_oe(sd_cmd_oe), .sd_cmd_i(sd_cmd),
         .sd_dat_o(sd_dat_o), .sd_dat_oe(sd_dat_oe), .sd_dat_i(sd_dat), .sd_detect(sd_detect),
+        .scl_low(i2c_scl_low), .sda_low(i2c_sda_low), .scl_in(i2c_scl), .sda_in(i2c_sda),
         .q_we(q_we), .q_waddr(q_waddr), .q_wdata(q_wdata), .q_wgray(q_wgray),
         .q_rgray(q_rgray), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot),
         .vid_enable(vid_enable), .vid_base(vid_base), .vid_base_tog(vid_base_tog),

@@ -175,3 +175,8 @@ IO_LOC  "sd_dat[3]" W15;
 IO_PORT "sd_dat[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC  "sd_detect" Y13;
 IO_PORT "sd_detect" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// I2C on the dock's populated USB-A port: SDA on D+, SCL on D-
+IO_LOC  "i2c_sda" H13;
+IO_PORT "i2c_sda" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "i2c_scl" G13;
+IO_PORT "i2c_scl" IO_TYPE=LVCMOS33 PULL_MODE=UP;

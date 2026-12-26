@@ -6,7 +6,7 @@ use crate::fs::{exec, fat32::Fat32, procfs::ProcFs, ramfs::RamFs};
 use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::{self, FileSystem, OpenFlags};
-use crate::{net, sd, share, starts, tty};
+use crate::{i2c, net, sd, share, starts, tty};
 use crate::arch::timer::uptime_ms;
 
 include!(concat!(env!("OUT_DIR"), "/programs.rs"));
@@ -114,6 +114,7 @@ pub fn run(_: usize) {
     set_up().expect("the root filesystem");
     println!("stack guard {}", if context::stack_guard_on() { "on" } else { "ABSENT" });
     println!("{} programs in /bin", PROGRAMS.len());
+    i2c::clock::start();         // before the card, whose files take the time
     let card = mount_card();
     set_up_home(card);
     if card {

@@ -82,8 +82,8 @@ pub fn release() {
     input.pads = [[0; PAD_LEN - 1]; PADS];
 }
 
-fn text(off: u64, buf: &mut [u8], text: impl FnOnce(&mut String)) -> KResult<usize> {
-    // One read has it all.
+/// A device's text, whole in one read.
+pub fn text(off: u64, buf: &mut [u8], text: impl FnOnce(&mut String)) -> KResult<usize> {
     if off != 0 {
         return Ok(0);
     }
