@@ -375,6 +375,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+## The Pixel theme's pictures
+
+The pictures in `userland/launcher/pixel/` are from "Pixel", an EmulationStation theme by
+Eric Hettervik (Rookervik), unchanged but for their names:
+https://github.com/ehettervik/es-theme-pixel, commit `62f5734`. Its `README.md`, kept with
+them, says since July 2023:
+
+> Feel Free to modify this theme or use graphics in other projects.
+
+Two older files there were not changed with it: `readme.txt` of 2017 forbids the use, and
+`pixel.xml` names CC BY-NC-SA. The pictures are the author's and not under this project's
+licence. The names and logos of the consoles are trademarks of their owners.
+
 ## The BL616's firmware
 
 `bl616/` is this project's own, but for these:
