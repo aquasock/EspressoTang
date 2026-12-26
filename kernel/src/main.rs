@@ -11,6 +11,7 @@ mod console;
 mod prelude;
 mod arch;
 mod calendar;
+mod cores;
 mod fs;
 mod heap;
 mod i2c;

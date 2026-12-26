@@ -215,6 +215,7 @@ MUTANTS = {
     "an entry before its data": ("            self.save_data(file)?;\n            self.save_entry(file)?;",
                                  "            self.save_entry(file)?;\n            self.save_data(file)?;"),
     "free clusters miscounted": ("free.saturating_sub(1)", "free.saturating_sub(0)"),
+    "places one sector off": ("places.push((sector, n.div_ceil(SECTOR) as u32));", "places.push((sector + 1, n.div_ceil(SECTOR) as u32));"),
     "never called clean": ("s[STATE] &= !1", "s[STATE] &= !0"),
 }
 
@@ -246,6 +247,10 @@ def mutant(name):
             check = subprocess.run(["fsck.fat", "-n", out], capture_output=True, text=True)
             if check.returncode or len(check.stdout.strip().splitlines()) != 2:
                 why = "fsck.fat: " + re.sub(r"\s+", " ", check.stdout)[-140:]
+                break
+            read = subprocess.run([tool, "tree", out], capture_output=True, text=True)
+            if read.returncode:
+                why = re.sub(r"\s+", " ", read.stderr)[-160:]
                 break
         print(f"{'ok  ' if why else 'BAD '} mutant, {name}: {why or 'not caught'}", flush=True)
         return why is not None

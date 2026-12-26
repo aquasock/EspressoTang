@@ -1080,6 +1080,23 @@ impl Inode for Node {
         self.volume.settle()
     }
 
+    fn places(&self) -> KResult<Vec<(u32, u32)>> {
+        if self.directory() {
+            return Err(KError::IsADirectory);
+        }
+        let _turn = self.volume.turn.lock();
+        let file = &mut *self.state.lock();
+        self.volume.save_data(file)?;
+        let (size, mut at, mut place) = (file.size as usize, 0, None);
+        let mut places = Vec::new();
+        while at < size {
+            let (sector, _, n) = self.volume.run(file.first, at as u64, size - at, &mut place)?.ok_or(KError::Corrupt)?;
+            places.push((sector, n.div_ceil(SECTOR) as u32));
+            at += n;
+        }
+        Ok(places)
+    }
+
     fn read_at(&self, off: u64, buf: &mut [u8]) -> KResult<usize> {
         if self.directory() {
             return Err(KError::IsADirectory);

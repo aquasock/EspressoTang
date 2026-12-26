@@ -275,6 +275,10 @@ EspressoWatch's own artwork, GPL-3.0-or-later, and not part of Lumen.
 - `src/update.c` and `src/usb.c` follow [TinyTang](https://github.com/aquasock/TinyTang)'s
   `tang_fw_update.c` and `usb_cdc_bl616.c`, and `usb_config.h` is TinyTang's. TinyTang
   is distributed under the MIT License, below.
+- `jtag/` is after nand2mario's "GPIO JTAG programmer for Gowin GW5A and GW2A",
+  (c) 2025.2, Apache-2.0, itself based in part on openFPGALoader by Gwenhael
+  Goavec-Merou, as TinyTang has it in `ports/bl616/tang_jtag_programmer.c`. It is
+  changed here, as its files say, and stays under Apache-2.0: `bl616/jtag/LICENSE`.
 - `bluetooth/` is TinyTang's Bluetooth host for keyboards, mice and gamepads, from
   its `ports/bl616` at commit `0192ae9` and changed here, under the same licence;
   `port.h` there is this project's own. `src/crash.c` follows its `tang_crash.c`.

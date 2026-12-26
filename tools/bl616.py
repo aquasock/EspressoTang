@@ -5,9 +5,10 @@
     tools/bl616.py status           what is running, over USB
     tools/bl616.py check [image]    is the image installed the one built here?
     tools/bl616.py update [image]   replace the running firmware, over USB
+    tools/bl616.py reload           have the FPGA start the core in its flash
     tools/bl616.py install [image]  the first time, with BOOT held at power-up
 
-`status`, `check` and `update` need this project's firmware running: the board
+`status`, `check`, `update` and `reload` need this project's firmware running: the board
 on a wall supply at its power port, and the PC on its OTG port. After `update`
 the board must lose all power once. A power cut in its last 15 s leaves
 `install` as the only way back.
@@ -31,9 +32,10 @@ FLASHER = os.path.join(os.path.dirname(ROOT), "bouffalo_sdk/tools/bflb_tools/bou
 BOOT_ID = (0x349B, 0x6160)      # the chip's own bootloader
 BAUD = 14400                    # bl616/src/usb.h, SERVICE_BAUD
 APP, APP_MAX, HEADER = 0x40000, 0x1C0000, 0x1000
-STATUS, CRC, BEGIN, DATA, COMMIT = range(0x40, 0x45)
+STATUS, CRC, BEGIN, DATA, COMMIT, RELOAD = range(0x40, 0x46)
 RESULTS = ["good", "not understood", "wrong size", "not a BL616 image", "out of order",
-           "a flash error", "the copy differs", "the firmware is not where it should be"]
+           "a flash error", "the copy differs", "the firmware is not where it should be",
+           "the FPGA does not answer, or a core is being loaded"]
 
 
 def crc16(data):
@@ -151,12 +153,16 @@ def install(path, data):
 
 
 def main():
-    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ("status", "check", "update", "install"):
+    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ("status", "check", "update", "install", "reload"):
         sys.exit(__doc__)
     what, path = sys.argv[1], os.path.abspath(sys.argv[2] if len(sys.argv) == 3 else IMAGE)
     try:
         if what == "status":
             print(Firmware().ask(STATUS).decode(), end="")
+            return 0
+        if what == "reload":
+            Firmware().ask(RELOAD)
+            print("the FPGA starts the core in its flash")
             return 0
         data = read_image(path)
         if what == "install":

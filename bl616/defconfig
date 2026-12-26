@@ -14,6 +14,8 @@ CONFIG_BT_AVRCP =n
 CONFIG_BT_STACK_CLI =n
 CONFIG_BLE_USE_MAC2 =n
 CONFIG_DISABLE_BT_HOST_PRIVACY =y
+# The SD card, for src/card.c alone.
+CONFIG_BSP_SDH_SD =y
 # Wi-Fi, without the SDK's TCP/IP: wifi/port.c and src/wifi.c take the frames.
 CONFIG_WIFI6 =y
 CONFIG_MACSW_SELECT =default

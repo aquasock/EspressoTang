@@ -22,13 +22,14 @@ TinyDesk Shell rather than running beside them.
   [TinyTang](https://github.com/aquasock/TinyTang): a Wii Classic controller and
   a DS3231 clock. There is no USB host in the FPGA and no wired USB devices.
 - **The BL616 is a peripheral**, the board's radio. Its firmware, `bl616/`,
-  leaves the SD card to the FPGA, passes the console to a PC, brings Bluetooth
-  keyboards, mice and gamepads, answers EspressoOS as `/dev/bl616` and replaces
-  itself over USB. For Wi-Fi it is a modem: it joins the network and passes
-  Ethernet frames on. TCP/IP is EspressoOS's, and nothing on the BL616 listens.
+  leaves the SD card to the FPGA but while it loads another core from it, passes
+  the console to a PC, brings Bluetooth keyboards, mice and gamepads, answers
+  EspressoOS as `/dev/bl616` and replaces itself over USB. For Wi-Fi it is a
+  modem: it joins the network and passes Ethernet frames on. TCP/IP is
+  EspressoOS's, and nothing on the BL616 listens.
 
-Loading another core, such as TinyNES, replaces the whole FPGA and so ends
-EspressoOS until its own core is loaded again.
+Another core, such as TinyNES, replaces the whole FPGA and so ends EspressoOS
+until its own core is loaded again. `core FILE` does that, below.
 
 The kernel source is
 [EspressoWatch](https://github.com/aquasock/EspressoWatch), a port of
@@ -178,6 +179,17 @@ loads its core again and that starts the card's kernel. Its pin cannot be read b
 core. It is not a clean restart, so what was not yet stored on the card is lost; `restart`
 is.
 
+`core FILE` gives the FPGA to another core, from a file on the SD card that
+`tools/core_file.py CORE.fs FILE` made on the PC. EspressoOS checks the file, stores what
+is unsaved and stops; the BL616 then reads the file itself, only reads, checks it again,
+and loads it, which takes about 8 seconds. If the file is no good by then, EspressoOS
+starts again; if the FPGA refuses the core twice, the second time sent more slowly, it
+goes back to the core in its flash, which is never changed. The RECONFIG button brings
+EspressoOS back, as do a power cycle and, with the PC on the OTG port, `tools/bl616.py
+reload`. Only root can use it, and the board must be on a wall supply. `bt core` says how
+the last one went. A core for the GW5AST-138 of version C is taken; it gets the pins, the
+DDR3 and the card as they are.
+
 The BL616 starts its console and updater before the radio. If Wi-Fi has failed to start
 twice in a row, Bluetooth starts instead until `wifi on`. If Bluetooth has, neither does
 until `bt radio on`, so a bad firmware can still be replaced over USB.
@@ -209,19 +221,20 @@ clock and the Wii adapter, and on the PC `tests/clock/run.py` the clock's dates 
 `tools/home_test.py` tests what is kept on the card, over several restarts, and `tools/starts_test.py` the record of
 starts, and `tests/elf` (`cargo run --release` there) tests the program loader on the
 PC. `tools/start_test.py <core.fs>` tests how the board starts by itself, and on the PC
-`tests/boot/run.py` tests the boot ROM's side of the card and
-`fpga/core/sim/hand_over.sh` the start of the processor. `fpga/core/sim/hdmi.sh`
-compares the HDMI transmitter with the one it came from. `tests/screen/run.py` compares
-the screen's terminal with pyte on the PC, and `tools/line_test.py` types at the board's
-prompt over lines that wrap; both need pyte (`pip install pyte`). `tests/link/run.py`
-compares the kernel's, the BL616's and `tools/bl616.py`'s sides of the link on the PC,
-and `tests/bluetooth/run.py` tests the keyboard's keys, the BL616's storage, with power
-cuts, and which radio starts. The first also tests Ethernet frames cut into messages,
-and that the BL616 never sends more than the FPGA's buffer holds. `tools/share_test.py`
-tests `/dev/share` and `/dev/random` on the board, `tests/share/run.py` the code under
-them on the PC, and `tools/listen_test.py`, in Wi-Fi mode, takes connections from the PC.
-`tests/ssh/run.py` tests the SSH code on the PC with OpenSSH's client and a hostile one,
-and `tools/ssh_test.py` the board's server.
+`tests/boot/run.py` tests the boot ROM's side of the card and `fpga/core/sim/hand_over.sh`
+the start of the processor. `fpga/core/sim/hdmi.sh` compares the HDMI transmitter with the
+one it came from. `tests/screen/run.py` compares the screen's terminal with pyte on the
+PC, and `tools/line_test.py` types at the board's prompt over lines that wrap; both need
+pyte (`pip install pyte`). `tests/link/run.py` compares the kernel's, the BL616's and
+`tools/bl616.py`'s sides of the link on the PC, and `tests/bluetooth/run.py` tests the
+keyboard's keys, the BL616's storage, with power cuts, and which radio starts. The first
+also tests Ethernet frames cut into messages, and that the BL616 never sends more than the
+FPGA's buffer holds. `tools/share_test.py` tests `/dev/share` and `/dev/random` on the
+board, `tests/share/run.py` the code under them on the PC, and `tools/listen_test.py`, in
+Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
+cores on the PC, with a card and an FPGA that fail when asked. `tests/ssh/run.py` tests
+the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
+the board's server.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are
 created only if they are missing. Programs in `/sd/bin` run by name; those of the

@@ -20,6 +20,7 @@
 #include "compiler/compiler_ld.h"
 
 #include "bridge.h"
+#include "core.h"
 #include "frame.h"
 #include "usb.h"
 
@@ -43,8 +44,9 @@ enum {
     CMD_BEGIN = 0x42,   // length, CRC-32
     CMD_DATA = 0x43,    // offset, bytes; in order
     CMD_COMMIT = 0x44,  // check the copy, answer, replace this firmware, reset
+    CMD_RELOAD = 0x45,  // have the FPGA load the core in its flash
 };
-enum { OK, E_COMMAND, E_SIZE, E_HEADER, E_ORDER, E_FLASH, E_CRC, E_PLACE };
+enum { OK, E_COMMAND, E_SIZE, E_HEADER, E_ORDER, E_FLASH, E_CRC, E_PLACE, E_FPGA };
 
 static uint8_t s_hold[FRAME_WIRE(SERVICE_DATA_MAX)];
 static frame_decoder_t s_decoder = { .hold = s_hold, .size = sizeof(s_hold) };
@@ -149,6 +151,8 @@ static void command(uint8_t type, const uint8_t *body, size_t len)
         answer(type, begin(le32(body), le32(body + 4)), NULL, 0);
     } else if (type == CMD_DATA && len > 4) {
         answer(type, data(le32(body), body + 4, len - 4), NULL, 0);
+    } else if (type == CMD_RELOAD && len == 0) {
+        answer(type, core_reload() ? OK : E_FPGA, NULL, 0);
     } else if (type == CMD_COMMIT && len == 0) {
         uint32_t crc;
         if (s_size == 0 || s_at != s_size) {

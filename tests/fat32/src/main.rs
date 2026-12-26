@@ -121,6 +121,16 @@ fn contents(file: &Arc<dyn Inode>, limit: u64) -> KResult<u64> {
         let (off, n, hash) = pieces[(i * 7919 + 3) % pieces.len()];
         assert_eq!((file.read_at(off, &mut buf[..n])?, fnv(1, &buf[..n])), (n, hash), "a second read");
     }
+    // The same, straight from the sectors that the BL616 would be told.
+    let (mut left, mut direct) = (off, 0xcbf2_9ce4_8422_2325);
+    for (sector, count) in file.places()? {
+        let mut all = vec![0; count as usize * 512];
+        sd::read(sector, &mut all)?;
+        let n = left.min(all.len() as u64);
+        direct = fnv(direct, &all[..n as usize]);
+        left -= n;
+    }
+    assert_eq!((left, direct), (0, hash), "the places of a file");
     Ok(hash)
 }
 

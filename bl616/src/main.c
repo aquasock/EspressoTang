@@ -15,6 +15,7 @@
 
 #include "bridge.h"
 #include "command.h"
+#include "core.h"
 #include "flow.h"
 #include "frame.h"
 #include "input.h"
@@ -98,12 +99,23 @@ void to_fpga(uint8_t type, const void *data, size_t len)
     xQueueSend(s_replies, &reply, 0);
 }
 
+void core_say(const char *text)
+{
+    to_fpga(0, text, strlen(text));
+}
+
+void core_wait(unsigned ms)
+{
+    vTaskDelay(ms ? pdMS_TO_TICKS(ms) : 0);
+}
+
 size_t status_text(char *out, size_t max)
 {
     const int n = snprintf(out, max,
         "bl616 %s\nup %u s\nfree %u bytes\nsd card %s\nconsole %s\ndamaged messages %u\nradio %s, %s\n",
         FIRMWARE_VERSION, (unsigned)(bflb_mtimer_get_time_ms() / 1000), (unsigned)kfree_size(0),
-        bflb_gpio_read(bflb_device_get_by_name("gpio"), CARD_SELECT) ? "held by the bl616" : "left to the fpga",
+        core_loading() ? "the bl616's, which loads a core"
+        : bflb_gpio_read(bflb_device_get_by_name("gpio"), CARD_SELECT) ? "held by the bl616" : "left to the fpga",
         bridge.linked ? "in messages" : "plain", (unsigned)bridge.bad,
         radio_name(radio_now()), radio_now() == RADIO_WIFI ? wifi_text() : tang_ble_radio_text());
     return n < (int)max ? (size_t)n : max - 1;

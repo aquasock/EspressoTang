@@ -157,6 +157,11 @@ pub trait Inode: Send + Sync {
         Err(KError::NotSupported)
     }
 
+    /// Where all of a file is on the SD card: sectors, and how many from each on.
+    fn places(&self) -> KResult<Vec<(u32, u32)>> {
+        Err(KError::NotSupported)
+    }
+
     fn read_at(&self, off: u64, buf: &mut [u8]) -> KResult<usize>;
 
     fn write_at(&self, off: u64, buf: &[u8]) -> KResult<usize>;

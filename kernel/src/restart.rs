@@ -51,6 +51,12 @@ pub fn to_rom() -> ! {
     unsafe { arch::reboot_to_rom() }
 }
 
+/// With the card's kernel, when nothing else runs any more.
+pub fn with_card() -> ! {
+    mark(NONE);
+    unsafe { arch::reboot_to_rom() }
+}
+
 /// What the ROM would load, checked as it does (fpga/core/boot/card.c).
 fn load(path: &str) -> KResult<Kernel> {
     let size = vfs::stat(path)?.size as usize;
@@ -114,10 +120,7 @@ fn go(_: usize) {
             mark(TRIED);
             unsafe { arch::start_image(kernel.image.as_ptr(), arch::kernel_base(), kernel.image.len(), kernel.entry) }
         }
-        None => {
-            mark(NONE);
-            unsafe { arch::reboot_to_rom() }
-        }
+        None => with_card(),
     }
 }
 

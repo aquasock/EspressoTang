@@ -301,6 +301,54 @@ impl Bluetooth {
     }
 }
 
+impl Bluetooth {
+    fn give(text: &[u8]) -> KResult<()> {
+        if text.len() >= DATA_MAX {
+            return Err(KError::InvalidArgument);
+        }
+        if !linked() {
+            return Err(KError::NotFound);
+        }
+        let number = {
+            let command = &mut LINK.lock().command;
+            command.number = command.number.wrapping_add(1);
+            command.running = true;
+            command.output.clear();
+            command.code = 1;
+            command.number
+        };
+        Self::send(number, text);
+        Ok(())
+    }
+}
+
+/// A command of the kernel's own, that ends at once and well.
+pub fn command(text: &str) -> KResult<()> {
+    if LINK.lock().command.running {
+        return Err(KError::Busy);
+    }
+    Bluetooth::give(text.as_bytes())?;
+    if !wait(|| !LINK.lock().command.running) {
+        LINK.lock().command.running = false;
+        return Err(KError::Timeout);
+    }
+    let command = &mut LINK.lock().command;
+    if command.code == 0 {
+        return Ok(());
+    }
+    let said: Vec<u8> = command.output.drain(..).collect();
+    // Firmware from before these commands says what it knows instead.
+    if said.starts_with(b"core: ") {
+        print!("{}", String::from_utf8_lossy(&said));
+    }
+    Err(KError::NotSupported)
+}
+
+/// One whose answer nobody will be there for. With interrupts masked.
+pub fn command_last(text: &str) {
+    Bluetooth::send(0, text.as_bytes());
+}
+
 impl Device for Bluetooth {
     fn read(&self, _off: u64, buf: &mut [u8]) -> KResult<usize> {
         loop {
@@ -328,21 +376,7 @@ impl Device for Bluetooth {
     }
 
     fn write(&self, _off: u64, buf: &[u8]) -> KResult<usize> {
-        if buf.len() >= DATA_MAX {
-            return Err(KError::InvalidArgument);
-        }
-        if !linked() {
-            return Err(KError::NotFound);
-        }
-        let number = {
-            let command = &mut LINK.lock().command;
-            command.number = command.number.wrapping_add(1);
-            command.running = true;
-            command.output.clear();
-            command.code = 1;
-            command.number
-        };
-        Self::send(number, buf);
+        Self::give(buf)?;
         Ok(buf.len())
     }
 

@@ -10,6 +10,7 @@
 #include "task.h"
 
 #include "bridge.h"
+#include "core.h"
 #include "crash.h"
 #include "frame.h"
 #include "store.h"
@@ -126,6 +127,7 @@ static const struct {
     { "wifi", wifi_command, NULL }, // EspressoOS's `wifi` sends these,
     { "radio", radio, "on | off: whether Bluetooth starts at power-up" },
     { "details", cmd_details, "on | off: how keyboards and mice are set up" },
+    { "core", core_command, NULL }, // EspressoOS's `core` sends these
     { "crash", crash, NULL },
 };
 
