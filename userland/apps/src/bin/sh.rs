@@ -2,10 +2,10 @@
 #![no_main]
 
 use libc::{
-    arg, chdir, close, dup2, env_entry, find_program, getcwd, getpid, kill_pgid, open, pipe, read, readdir, setpgid, spawn_env, tcsetpgrp,
+    arg, chdir, close, dup2, env_entry, find_program, getcwd, getpid, kill_pgid, open, pipe, read, setpgid, spawn_env, tcsetpgrp,
     isatty, seek, set_raw, winsize, SEEK_END, SEEK_SET, Winsize,
     umask, uptime_ms, waitpid, write, yield_now, sleep_ms, O_APPEND, O_CREATE, O_RDONLY, O_TRUNC, O_WRONLY,
-    PATH_MAX, WNOHANG,
+    Directory, PATH_MAX, WNOHANG,
 };
 
 #[path = "../sh_subst.rs"]
@@ -38,7 +38,7 @@ static mut HOME_LEN: usize = 0;
 static mut LAST_STATUS: i32 = 0;
 
 static mut SCRIPT_BUF: [u8; SCRIPT_MAX] = [0; SCRIPT_MAX];
-static mut DIR_BUF: [u8; 3584] = [0; 3584];
+static mut PROFILE_BUF: [u8; 3584] = [0; 3584];
 static mut EXP_BUF: [u8; LINE + 64] = [0; LINE + 64];
 /// `$(...)`: the NUL-terminated command handed to `sh -c`, the captured
 /// output, and the exit status of the last substitution on the current line.
@@ -554,8 +554,7 @@ fn init_env() {
     }
 
     if !imported {
-        // DIR_BUF is free at start-up.
-        let ebuf = unsafe { &mut *core::ptr::addr_of_mut!(DIR_BUF) };
+        let ebuf = unsafe { &mut *core::ptr::addr_of_mut!(PROFILE_BUF) };
         let pfd = open("/etc/profile", O_RDONLY);
         if pfd >= 0 {
             let n = read(pfd as i32, &mut ebuf[..]);
@@ -1930,19 +1929,10 @@ fn handle_tab_completion(buf: &mut [u8], len: &mut usize, pos: &mut usize) {
     let mut first_kind = 0u8;
     let mut count = 0usize;
     for dir in dirs.split(|c| command && c == ':') {
-        let dbuf = unsafe { &mut *core::ptr::addr_of_mut!(DIR_BUF) };
-        let n = readdir(dir, dbuf);
-        let limit = if n > 0 { n as usize } else { 0 };
-        let mut p = 0usize;
-        while p + 11 <= limit {
-            let kind = dbuf[p + 8];
-            let nl = u16::from_le_bytes([dbuf[p + 9], dbuf[p + 10]]) as usize;
-            p += 11;
-            if p + nl > limit {
-                break;
-            }
-            let name = sub(dbuf, p, p + nl);
-            if name != b"." && name != b".." && name.starts_with(file_pfx) {
+        let Ok(directory) = Directory::read(dir) else { continue };
+        for (kind, name) in directory.entries() {
+            let name = name.as_bytes();
+            if name.starts_with(file_pfx) {
                 if count == 0 {
                     first_len = bcopy(&mut first_buf, 0, name);
                     first_kind = kind;
@@ -1958,7 +1948,6 @@ fn handle_tab_completion(buf: &mut [u8], len: &mut usize, pos: &mut usize) {
                 }
                 count += 1;
             }
-            p += nl;
         }
     }
     let first_match = sub(&first_buf, 0, first_len);

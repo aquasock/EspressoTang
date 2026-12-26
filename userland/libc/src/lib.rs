@@ -1,5 +1,7 @@
 #![no_std]
 
+extern crate alloc;
+
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
 use core::fmt::{Write, Result};
@@ -548,8 +550,68 @@ pub fn sync() -> isize {
     unsafe { syscall(52, 0, 0, 0, 0, 0, 0) }
 }
 
-pub fn readdir(path: &str, buf: &mut [u8]) -> isize {
+/// The kernel gives the entries that fit into `buf`, and does not say if there
+/// are more: use `Directory`.
+fn readdir(path: &str, buf: &mut [u8]) -> isize {
     unsafe { syscall(11, path.as_ptr() as usize, path.len(), buf.as_mut_ptr() as usize, buf.len(), 0, 0) }
+}
+
+/// All the entries of a directory, as they were when it was read.
+pub struct Directory {
+    data: alloc::vec::Vec<u8>,
+}
+
+impl Directory {
+    /// Inode, kind and the name's length, which are before the name.
+    const HEAD: usize = 8 + 1 + 2;
+    /// More than any entry takes: FAT32's longest name is 765 bytes in UTF-8.
+    const LONGEST: usize = 1024;
+
+    pub fn read(path: &str) -> core::result::Result<Self, isize> {
+        const ENOMEM: isize = -12;
+        let mut size = 4096;
+        loop {
+            let mut data = alloc::vec::Vec::new();
+            data.try_reserve_exact(size).map_err(|_| ENOMEM)?;
+            data.resize(size, 0);
+            let got = readdir(path, &mut data);
+            if got < 0 {
+                return Err(got);
+            }
+            // With this much left over, nothing was left out.
+            if size - got as usize >= Self::LONGEST {
+                data.truncate(got as usize);
+                return Ok(Self { data });
+            }
+            size *= 4;
+        }
+    }
+
+    /// Kind and name of each, without "." and "..".
+    pub fn entries(&self) -> impl Iterator<Item = (u8, &str)> {
+        let mut rest = &self.data[..];
+        core::iter::from_fn(move || {
+            let head = rest.get(..Self::HEAD)?;
+            let end = Self::HEAD + u16::from_le_bytes([head[9], head[10]]) as usize;
+            let entry = (head[8], core::str::from_utf8(rest.get(Self::HEAD..end)?).unwrap_or(""));
+            rest = &rest[end..];
+            Some(entry)
+        })
+        .filter(|(_, name)| !matches!(*name, "" | "." | ".."))
+    }
+}
+
+/// The path of `name` in `dir`, if it is not too long.
+pub fn join<'a>(dir: &str, name: &str, out: &'a mut [u8; PATH_MAX]) -> Option<&'a str> {
+    let dir = dir.trim_end_matches('/');
+    let len = dir.len() + 1 + name.len();
+    if len >= out.len() {
+        return None;
+    }
+    out[..dir.len()].copy_from_slice(dir.as_bytes());
+    out[dir.len()] = b'/';
+    out[dir.len() + 1..len].copy_from_slice(name.as_bytes());
+    core::str::from_utf8(&out[..len]).ok()
 }
 
 pub fn uptime_ms() -> usize {

@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use libc::{arg, lstat, print, println, readdir, readlink, StatBuf, PATH_MAX};
+use libc::{arg, lstat, print, println, readlink, Directory, StatBuf, PATH_MAX};
 
 fn mode_chars(kind: u8, mode: u16, out: &mut [u8; 10]) {
     out[0] = match kind {
@@ -77,12 +77,8 @@ fn print_long_entry(full_path: &str, display_name: &str, fallback_kind: u8) {
     println!("");
 }
 
-static mut DIR_BUF: [u8; 4096] = [0; 4096];
-
 fn list(path: &str, long: bool, show_all: bool) -> i32 {
-    let buf = unsafe { &mut *core::ptr::addr_of_mut!(DIR_BUF) };
-    let n = readdir(path, buf);
-    if n < 0 {
+    let Ok(directory) = Directory::read(path) else {
         // Might be a single file or symlink rather than a directory.
         let mut st = StatBuf::zeroed();
         if lstat(path, &mut st) == 0 {
@@ -95,7 +91,7 @@ fn list(path: &str, long: bool, show_all: bool) -> i32 {
         }
         println!("ls: {}: cannot read", path);
         return 1;
-    }
+    };
 
     if show_all {
         if long {
@@ -106,36 +102,23 @@ fn list(path: &str, long: bool, show_all: bool) -> i32 {
         }
     }
 
-    let limit = n as usize;
-    let mut pos = 0;
-    while pos + 11 <= limit {
-        let kind = buf[pos + 8];
-        let name_len = u16::from_le_bytes([buf[pos + 9], buf[pos + 10]]) as usize;
-        pos += 11;
-
-        if pos + name_len > limit {
-            break;
+    for (kind, name) in directory.entries() {
+        if !show_all && name.starts_with('.') {
+            continue;
         }
-        if let Ok(name) = core::str::from_utf8(&buf[pos..pos + name_len]) {
-            if !show_all && name.starts_with('.') {
-                pos += name_len;
-                continue;
-            }
-            if long {
-                let mut fbuf = [0u8; PATH_MAX];
-                let full = join_path(path, name, &mut fbuf);
-                print_long_entry(full, name, kind);
-            } else if kind == 2 {
-                println!("{}/", name);
-            } else if kind == 3 || kind == 4 {
-                println!("{}@", name);
-            } else if kind == 5 {
-                println!("{}|", name);
-            } else {
-                println!("{}", name);
-            }
+        if long {
+            let mut fbuf = [0u8; PATH_MAX];
+            let full = join_path(path, name, &mut fbuf);
+            print_long_entry(full, name, kind);
+        } else if kind == 2 {
+            println!("{}/", name);
+        } else if kind == 3 || kind == 4 {
+            println!("{}@", name);
+        } else if kind == 5 {
+            println!("{}|", name);
+        } else {
+            println!("{}", name);
         }
-        pos += name_len;
     }
     0
 }

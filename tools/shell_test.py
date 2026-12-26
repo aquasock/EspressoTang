@@ -76,6 +76,24 @@ def main():
     expect("mv /tmp/d/s /tmp/d/t; rm /tmp/d/t; rmdir /tmp/d; ls /tmp/d", 1)
     expect("echo a > /tmp/ma; echo b > /tmp/mb; mkdir /tmp/md; mv /tmp/ma /tmp/mb /tmp/md", 1, "mv: .* nothing was moved")
     expect("cat /tmp/ma /tmp/mb; ls /tmp/md; rm -r /tmp/ma /tmp/mb /tmp/md", 0, r"a\s+b\s*$")
+    # More names than any one buffer holds: 300 of them, 17 KB as the kernel gives them.
+    long = "with-a-name-as-long-as-those-of-the-games"
+    sh.run("mkdir /tmp/big")
+    names = [f"/tmp/big/{n:03}-{long}" for n in range(300)]
+    for n in range(0, 300, 4):                  # a line takes 256 letters
+        sh.run("touch " + " ".join(names[n:n + 4]))
+    expect("ls /tmp/big | wc -l", 0, "300")
+    expect("ls -l /tmp/big | wc -l", 0, "300")
+    expect("find /tmp/big | wc -l", 0, "301")
+    expect(f"find /tmp/big -name 299-{long}", 0, f"/tmp/big/299-{long}")
+    expect("cp -r /tmp/big /tmp/big2; echo $?; ls /tmp/big2 | wc -l", 0, r"0\s+300")
+    expect("chmod -R -v 600 /tmp/big2 | wc -l", 0, "301")
+    expect("rm -r /tmp/big2; echo $?; ls /tmp/big2", 1, r"0\s.*cannot read")
+    # What cannot be copied is said, and the rest is copied.
+    deep = "/tmp/" + "d" * 80
+    expect(f"mkdir {deep}; cp -r /tmp/big {deep}", 1, "cp: .*the path is too long")
+    expect(f"rm -r /tmp/big {deep}; ls /tmp", 0, "(?!.*(big|ddd)).*")
+    expect("find /nothing", 1)
     expect("cat /nothing", 1)
     expect("nosuchprogram", 127)
     expect("seq 1 20000 | sort -n | tail -n 1", 0, "20000")

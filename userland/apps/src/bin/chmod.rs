@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use libc::{arg, chmod, lstat, println, readdir, stat, StatBuf, PATH_MAX};
+use libc::{arg, chmod, join, lstat, println, stat, Directory, StatBuf, PATH_MAX};
 
 fn parse_octal(s: &str) -> Option<u32> {
     if s.is_empty() || s.len() > 4 {
@@ -127,45 +127,21 @@ fn apply_path(path: &str, mode_str: &str, recursive: bool, verbose: bool, depth:
     }
 
     let mut ok = true;
-    if recursive && st.kind == 2 && depth < 6 {
-        let mut dbuf = [0u8; 1024];
-        let n = readdir(path, &mut dbuf);
-        if n > 0 {
-            let limit = n as usize;
-            let mut p = 0usize;
-            while p + 11 <= limit {
-                let nlen = u16::from_le_bytes([dbuf[p + 9], dbuf[p + 10]]) as usize;
-                p += 11;
-                if p + nlen > limit {
-                    break;
-                }
-                if let Ok(name) = core::str::from_utf8(&dbuf[p..p + nlen]) {
-                    if name != "." && name != ".." {
-                        let mut cbuf = [0u8; PATH_MAX];
-                        let pb = path.trim_end_matches('/').as_bytes();
-                        let nb = name.as_bytes();
-                        if pb.len() + 1 + nb.len() < cbuf.len() {
-                            let mut k: usize;
-                            if pb.is_empty() {
-                                cbuf[0] = b'/';
-                                k = 1;
-                            } else {
-                                cbuf[..pb.len()].copy_from_slice(pb);
-                                k = pb.len();
-                                cbuf[k] = b'/';
-                                k += 1;
-                            }
-                            cbuf[k..k + nb.len()].copy_from_slice(nb);
-                            k += nb.len();
-                            if let Ok(child) = core::str::from_utf8(&cbuf[..k]) {
-                                if !apply_path(child, mode_str, true, verbose, depth + 1) {
-                                    ok = false;
-                                }
-                            }
-                        }
-                    }
-                }
-                p += nlen;
+    if recursive && st.kind == 2 {
+        let directory = match Directory::read(path) {
+            Ok(directory) if depth < 12 => directory,
+            _ => {
+                println!("chmod: cannot read '{}'", path);
+                return false;
+            }
+        };
+        for (_, name) in directory.entries() {
+            let mut buf = [0u8; PATH_MAX];
+            if let Some(child) = join(path, name, &mut buf) {
+                ok &= apply_path(child, mode_str, true, verbose, depth + 1);
+            } else {
+                println!("chmod: '{}/{}': the path is too long", path, name);
+                ok = false;
             }
         }
     }

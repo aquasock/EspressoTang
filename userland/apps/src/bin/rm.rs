@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use libc::{arg, lstat, println, readdir, unlink, StatBuf};
+use libc::{arg, join, lstat, println, unlink, Directory, StatBuf, PATH_MAX};
 
 fn remove_tree(path: &str, recursive: bool, dir_ok: bool, force: bool, depth: usize) -> i32 {
     if depth > 12 || path == "/" || path == "." || path == ".." {
@@ -25,34 +25,16 @@ fn remove_tree(path: &str, recursive: bool, dir_ok: bool, force: bool, depth: us
             return 1;
         }
         if recursive {
-            let mut dbuf = [0u8; 768];
-            let n = readdir(path, &mut dbuf);
-            if n > 0 {
-                let lim = n as usize;
-                let mut pos = 0usize;
-                while pos + 11 <= lim {
-                    let nl = u16::from_le_bytes([dbuf[pos + 9], dbuf[pos + 10]]) as usize;
-                    pos += 11;
-                    if pos + nl > lim {
-                        break;
-                    }
-                    if let Ok(name) = core::str::from_utf8(&dbuf[pos..pos + nl]) {
-                        if name != "." && name != ".." {
-                            let mut cpath = [0u8; 128];
-                            let pb = path.trim_end_matches('/').as_bytes();
-                            let nb = name.as_bytes();
-                            if pb.len() + 1 + nb.len() < cpath.len() {
-                                cpath[..pb.len()].copy_from_slice(pb);
-                                cpath[pb.len()] = b'/';
-                                let end = pb.len() + 1 + nb.len();
-                                cpath[pb.len() + 1..end].copy_from_slice(nb);
-                                if let Ok(sub) = core::str::from_utf8(&cpath[..end]) {
-                                    let _ = remove_tree(sub, true, true, force, depth + 1);
-                                }
-                            }
+            // What cannot be removed keeps the directory from it, which is said below.
+            if let Ok(directory) = Directory::read(path) {
+                for (_, name) in directory.entries() {
+                    let mut buf = [0u8; PATH_MAX];
+                    match join(path, name, &mut buf) {
+                        Some(sub) => {
+                            let _ = remove_tree(sub, true, true, force, depth + 1);
                         }
+                        None => println!("rm: '{}/{}': the path is too long", path, name),
                     }
-                    pos += nl;
                 }
             }
         }
