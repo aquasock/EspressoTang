@@ -39,6 +39,7 @@ static uint32_t typed_key(void)
         case '\t': key = RG_KEY_START; break;
         case 'm': key = RG_KEY_MENU; break;
         case 'o': key = RG_KEY_OPTION; break;
+        case 'x': key = RG_KEY_X; break;
         }
     }
     looks = 2;

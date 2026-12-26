@@ -20,7 +20,7 @@ FILES      := $(addprefix $(LIBRARY)/,rg_audio.c rg_display.c rg_gui.c rg_i2c.c 
                 fonts/DejaVu15.c fonts/VeraBold11.c fonts/VeraBold14.c fonts/basic8x8.c \
                 libs/cJSON/cJSON.c libs/lodepng/lodepng.c libs/miniz/miniz.c) \
               $(addprefix launcher/main/,applications.c bookmarks.c browser.c gui.c images.c main.c)
-OBJECTS    := $(FILES:%.c=$(BUILD)/%.o) $(BUILD)/main.o
+OBJECTS    := $(FILES:%.c=$(BUILD)/%.o) $(BUILD)/main.o $(BUILD)/settings.o
 
 # _GNU_SOURCE for what newlib keeps from plain C11.
 CFLAGS     += -w -D_GNU_SOURCE -DRG_TARGET_ESPRESSO -DRETRO_GO -DCJSON_HIDE_SYMBOLS \
@@ -42,7 +42,7 @@ $(BUILD)/got: $(OURS)
 	./get.sh $(SOURCE)
 	touch $@
 
-$(BUILD)/main.o: port/main.c Makefile ../c/common.mk
+$(BUILD)/main.o $(BUILD)/settings.o: $(BUILD)/%.o: port/%.c $(BUILD)/got Makefile ../c/common.mk
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

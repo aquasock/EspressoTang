@@ -18,7 +18,7 @@ import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
-UP, DOWN, RIGHT, ENTER, BACK, MENU, OPTIONS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"o"
+UP, DOWN, RIGHT, ENTER, BACK, MENU, OPTIONS, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"o", b"x"
 
 results = []
 
@@ -76,6 +76,19 @@ def main():
         except OSError as problem:
             text = str(problem)
         check("comes back to the same game", f"nes: {GAME}: not a NES game" in text, text)
+        keys(b"", wait=11)
+
+        # Enter is for the menu's Back, X and Esc close it too, and what is behind it stays.
+        sh.pending = b""
+        keys(SETTINGS, ENTER, SETTINGS, SETTINGS, SETTINGS, BACK, SETTINGS, DOWN, UP, ENTER, wait=0.7)
+        check("Global Settings opens and closes", b"nes:" not in sh.pending and b"status=" not in sh.pending, sh.pending)
+        keys(ENTER, wait=0.8)
+        ser.write(ENTER)
+        try:
+            text = sh.wait(rb"with one\r?\n", 5)
+        except OSError as problem:
+            text = str(problem)
+        check("and the game is still chosen", f"nes: {GAME}: not a NES game" in text, text)
         keys(b"", wait=11)
 
         keys(MENU, wait=0.8)

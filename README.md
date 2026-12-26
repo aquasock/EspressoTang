@@ -233,6 +233,7 @@ the board starts with the launcher, and its Quit, or Ctrl-C at the console, lead
 | - and + | Shift-Tab and Tab | the tabs |
 | HOME | m | about, and Quit |
 | ZL or ZR | o | options |
+| X | x | Global Settings; again to close it |
 
 `nes GAME` plays a `.nes`, or a `.zip` with one, of at most 2 MB on
 [TinyNES](https://github.com/aquasock/TinyNES), an FPGA core and a player that are on the card as
