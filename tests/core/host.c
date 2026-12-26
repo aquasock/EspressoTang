@@ -2,6 +2,7 @@
 // A card, an FPGA and an EspressoOS for bl616/src/core.c.
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "bridge.h"
@@ -28,6 +29,9 @@ void (*on_uart)(int tinynes);
 unsigned (*on_read)(unsigned char *to, unsigned most);
 void (*on_write)(const unsigned char *data, unsigned len);
 unsigned now_ms;
+int no_memory; // for more than this
+unsigned char written[1 << 18];
+unsigned written_len;
 char lines[4096];
 
 static void event(const char *name)
@@ -45,6 +49,7 @@ void host_reset(void)
     card_mine = 0;
     bridge.linked = true;
     lines[0] = 0;
+    no_memory = 0;
 }
 
 int command_printf(const char *format, ...)
@@ -61,6 +66,9 @@ size_t play_read(uint8_t *out, size_t max) { return on_read ? on_read(out, max) 
 void play_write(const void *data, size_t len) { if (on_write) on_write(data, len); }
 uint32_t play_ms(void) { return now_ms; }
 void play_say(const char *line) { if (strlen(lines) + strlen(line) + 2 < sizeof(lines)) strcat(strcat(lines, line), "\n"); }
+
+void *play_memory(uint32_t size) { return no_memory && size > (unsigned)no_memory ? NULL : malloc(size); }
+void command_write(const void *data, size_t len) { memcpy(written, data, len); written_len = len; }
 
 void core_say(const char *text) { strcat(said, text); }
 

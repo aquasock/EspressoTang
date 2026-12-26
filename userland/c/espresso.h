@@ -4,6 +4,7 @@
 #define ESPRESSO_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 void sleep_ms(unsigned ms);
@@ -14,6 +15,10 @@ unsigned uptime_ms(void);
 bool console_raw(bool raw);
 // How many bytes standard input can read without waiting, if it is the console.
 int console_typed(void);
+
+// Have the BL616 run a command, as `bt` does. How many bytes it answered, at most
+// `most` of them in `answer`, or -1 with errno set; EIO if the command failed.
+long bl616(const char *command, void *answer, size_t most);
 
 // The memory malloc has, 4 MiB unless a program defines this as something else.
 extern const unsigned heap_size;

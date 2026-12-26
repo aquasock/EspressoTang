@@ -6,9 +6,9 @@
 //! (bl616/src/core.c). It has no file systems: it is told which sectors the file
 //! is in. The system is back when the FPGA loads its flash again.
 //!
-//! TinyNES's core gets two more files: its player, from tools/player_file.py, and
-//! a game. The BL616 hands them over, and has the FPGA load its flash when the
-//! game is over (bl616/src/play.c).
+//! TinyNES's core gets more files: its player, from tools/player_file.py, a game,
+//! and what was saved in it. The BL616 hands them over, keeps what is saved, and has
+//! the FPGA load its flash when the game is over (bl616/src/play.c).
 
 use alloc::vec;
 use core::fmt::Write;
@@ -122,8 +122,16 @@ fn go(_: usize) {
     restart::with_card()
 }
 
-/// Written by root: the path of a core's file, or a line each for it, a program
-/// and a game.
+fn whole(path: &str) -> KResult<(Places, u64)> {
+    let fd = vfs::open(path, OpenFlags::RDONLY)?;
+    let found = vfs::get_inode(fd).and_then(|inode| Ok((inode.places()?, inode.size())));
+    let _ = vfs::close(fd);
+    found
+}
+
+/// Written by root: the path of a core's file, or a line each for it, a program, a
+/// game, the game's battery save and its save state, the last two "-" for none. The
+/// BL616 tells whose what it keeps is by the CRC-32 of the game's path.
 pub struct CoreDevice;
 
 impl Device for CoreDevice {
@@ -137,28 +145,29 @@ impl Device for CoreDevice {
         }
         let text = core::str::from_utf8(buf).map_err(|_| KError::InvalidArgument)?.trim_end_matches('\n');
         let paths: Vec<&str> = text.split('\n').collect();
-        if !matches!(paths.len(), 1 | 3) || paths.iter().any(|path| !path.starts_with('/')) {
+        if !matches!(paths.len(), 1 | 5) || paths.iter().enumerate().any(|(i, path)| !path.starts_with('/') && (i < 3 || *path != "-")) {
             return Err(KError::InvalidArgument);
         }
         // What is still to be written may be this file.
         vfs::sync()?;
         let core = look(paths[0], CORE)?;
-        let play = match paths[1..] {
-            [program, game] => {
-                let fd = vfs::open(game, OpenFlags::RDONLY)?;
-                let found = vfs::get_inode(fd).and_then(|inode| Ok((inode.places()?, inode.size())));
-                let _ = vfs::close(fd);
-                Some((look(program, PROGRAM)?, found?))
+        let mut more = Vec::new();
+        if let [program, game, battery, state] = paths[1..] {
+            more.push((String::from("core program"), look(program, PROGRAM)?));
+            let (places, size) = whole(game)?;
+            more.push((alloc::format!("core game {size} {:08x}", !crc32(!0, game.as_bytes())), places));
+            for (name, path) in [("battery", battery), ("state", state)] {
+                if path != "-" {
+                    let (places, size) = whole(path)?;
+                    more.push((alloc::format!("core {name} {size}"), places));
+                }
             }
-            _ => None,
-        };
+        }
         link::command("core begin")?;
         say(&core)?;
-        if let Some((program, (game, size))) = play {
-            link::command("core program")?;
-            say(&program)?;
-            link::command(&alloc::format!("core game {size}"))?;
-            say(&game)?;
+        for (line, places) in &more {
+            link::command(line)?;
+            say(places)?;
         }
         scheduler::spawn("core", go, 0, 0, PRIO_DEFAULT + 10)?;
         Ok(buf.len())

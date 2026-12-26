@@ -239,8 +239,17 @@ the core, gives it the player and the game, and has the FPGA load its flash agai
 game is left with HOME and - held together, or if anything fails; RECONFIG works too. The
 launcher is then started again if the game was chosen there: what is in `/etc/next`, a line
 for the program and one for each argument, runs once before the shell. `bt core` says how the
-last game ended. It needs the wired pad, and the board started on a wall supply. What a game
-saves is lost for now. From a TinyNES checkout beside this one, the files are made with
+last game ended. It needs the wired pad, and the board started on a wall supply.
+
+A cartridge's battery save is kept in `/sd/saves/nes` as the game's name with `.sav`, and one save
+state a game in `/sd/states/nes` with `.state`; TinyTang's files have the same contents. HOME with L
+saves the state and HOME with R loads it. The battery save comes out of the game only when it is
+left with HOME and -, not with RECONFIG. The BL616 holds both until EspressoOS is back, when `nes --saves`,
+started by way of `/etc/next`, puts them on the card, so switching the power off before that loses
+them. If they cannot be written it says so, and `nes --saves` tries again, until the next game. A
+battery save of the wrong size for its game stops the game from starting, so that it is not replaced.
+
+From a TinyNES checkout beside this one, the files are made with
 
 ```sh
 tools/core_file.py ../TinyNES/build/ae350_soc/ae350_soc.fs tinynes.core
@@ -278,7 +287,7 @@ FPGA's buffer holds. `tools/share_test.py` tests `/dev/share` and `/dev/random` 
 board, `tests/share/run.py` the code under them on the PC, and `tools/listen_test.py`, in
 Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
 cores on the PC, with a card and an FPGA that fail when asked, and `tests/play/run.py` what it
-does for a game, against a TinyNES that takes programs as the real one does. `tests/ssh/run.py` tests
+does for a game and its saves, against a TinyNES that takes and sends them as the real one does. `tests/ssh/run.py` tests
 the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
 the board's server.
 

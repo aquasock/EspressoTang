@@ -33,6 +33,15 @@ static void answer(uint8_t type, uint8_t number, const void *data, size_t len)
     link_send(type, out, 1 + len);
 }
 
+void command_write(const void *data, size_t len)
+{
+    const uint8_t *p = data;
+    if (xTaskGetCurrentTaskHandle() != s_task)
+        return;
+    for (size_t at = 0; at < len; at += LINK_DATA_MAX - 1)
+        answer(MSG_OUTPUT, s_number, p + at, len - at < LINK_DATA_MAX - 1 ? len - at : LINK_DATA_MAX - 1);
+}
+
 int command_printf(const char *format, ...)
 {
     static char text[1024]; // the command task's only
@@ -44,8 +53,7 @@ int command_printf(const char *format, ...)
     va_end(args);
     if (n >= (int)sizeof(text))
         n = sizeof(text) - 1;
-    for (int at = 0; at < n; at += LINK_DATA_MAX - 1)
-        answer(MSG_OUTPUT, s_number, text + at, n - at < LINK_DATA_MAX - 1 ? n - at : LINK_DATA_MAX - 1);
+    command_write(text, n);
     return n;
 }
 

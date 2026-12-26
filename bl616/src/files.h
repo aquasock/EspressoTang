@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { FILE_CORE, FILE_PROGRAM, FILE_GAME, FILES };
+enum { FILE_CORE, FILE_PROGRAM, FILE_GAME, FILE_BATTERY, FILE_STATE, FILES };
 
 typedef struct {
     unsigned file, run;

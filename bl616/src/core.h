@@ -7,17 +7,26 @@
 #define CORE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // "core": how the last one went. For EspressoOS alone:
 //   core begin
 //   core add SECTOR COUNT ...   the file's places on the card, in order
 //   core program                and the places added from here on are of the
 //                               program to give TinyNES's boot ROM,
-//   core game BYTES             and of the game this asks for (play.h)
+//   core game BYTES TAG         and of the game this asks for (play.h), whose
+//                               tag, 32 bits, EspressoOS chooses,
+//   core battery BYTES          and of what was saved in it before,
+//   core state BYTES
 //   core go                     and EspressoOS says goodbye
 // For tests, until power-up:
 //   core hold N                 the length of the clocks
 //   core clear CLOCKS 0|1       how the FPGA is cleared (gowin_clocks, gowin_forget)
+// After a game:
+//   core kept                   lines: "wrong WHY" if something was, and
+//                               "battery TAG BYTES CRC", "state TAG BYTES CRC"
+//   core kept battery|state     its bytes
+//   core stored                 forget them
 // If the file is no good, the FPGA has not been touched and EspressoOS gets a
 // line of plain text. If it fails later, the FPGA loads its flash. With a program
 // "core go" lasts until the game is over, and then brings EspressoOS back.
@@ -30,6 +39,7 @@ bool core_reload(void);
 
 // Provided by the rest of the firmware, or the test.
 int command_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void command_write(const void *data, size_t len);
 void core_say(const char *text); // plain, to whatever the FPGA runs
 void core_wait(unsigned ms);
 

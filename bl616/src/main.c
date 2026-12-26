@@ -2,6 +2,7 @@
 // EspressoTang's firmware for the Tang Console's BL616. It gives EspressoOS
 // what the FPGA cannot do, the radio, and gives a PC the console over USB.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -132,6 +133,14 @@ void play_write(const void *data, size_t len)
 uint32_t play_ms(void)
 {
     return bflb_mtimer_get_time_ms();
+}
+
+// The radio's tasks take from the same.
+#define SPARE (48u << 10)
+
+void *play_memory(uint32_t size)
+{
+    return kfree_size(0) > size + SPARE ? malloc(size) : NULL;
 }
 
 void play_say(const char *line)

@@ -13,6 +13,8 @@ void command_start(void);
 void command_message(const uint8_t *data, size_t len);
 // To whoever gave the command that this task runs, and otherwise nowhere.
 int command_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+// The same, for bytes as they are.
+void command_write(const void *data, size_t len);
 // The command is not wanted any more.
 bool command_stopped(void);
 

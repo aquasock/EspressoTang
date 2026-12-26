@@ -33,6 +33,9 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         } else if pcount < 2 {
             pos[pcount] = a;
             pcount += 1;
+        } else {
+            println!("mv: only one file or folder at a time; nothing was moved");
+            return 1;
         }
         i += 1;
     }
@@ -92,6 +95,10 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         return 1;
     }
 
+    if src_st.kind == 2 {
+        println!("mv: a folder can only get another name where it is; use cp -r and rm -r for '{}'", src);
+        return 1;
+    }
     // One file by two names, as /etc and /sd/etc have: copying would empty it.
     if stat(dst, &mut dst_st) >= 0 && dst_st.kind == 1 && dst_st.ino == src_st.ino {
         println!("mv: '{}' and '{}' are the same file", src, dst);

@@ -255,6 +255,31 @@ int console_typed(void)
 }
 
 // The kernel has no call for this. The library asks to choose a buffer's size.
+long bl616(const char *command, void *answer, size_t most)
+{
+    enum { CODE = 0x7101 };
+    const int fd = open("/dev/bluetooth", O_RDWR);
+    if (fd < 0)
+        return -1;
+    size_t all = 0;
+    long got = write(fd, command, strlen(command));
+    while (got > 0) {
+        char some[512];
+        got = read(fd, some, sizeof some);
+        if (got > 0 && all < most)
+            memcpy((char *)answer + all, some, (size_t)got < most - all ? (size_t)got : most - all);
+        all += got > 0 ? got : 0;
+    }
+    int why = errno;
+    if (got == 0 && call(IOCTL, fd, CODE, 0, 0) != 0) {
+        got = -1;
+        why = EIO;
+    }
+    close(fd);
+    errno = why;
+    return got < 0 ? -1 : (long)all;
+}
+
 int _fstat(int fd, struct stat *to)
 {
     memset(to, 0, sizeof *to);

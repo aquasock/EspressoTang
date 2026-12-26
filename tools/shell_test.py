@@ -74,6 +74,8 @@ def main():
     expect("echo three >> /tmp/a; wc -l /tmp/a", 0, r"2 /tmp/a")
     expect("mkdir /tmp/d; cp /bin/sh /tmp/d/s; ls /tmp/d", 0, r"s\s*")
     expect("mv /tmp/d/s /tmp/d/t; rm /tmp/d/t; rmdir /tmp/d; ls /tmp/d", 1)
+    expect("echo a > /tmp/ma; echo b > /tmp/mb; mkdir /tmp/md; mv /tmp/ma /tmp/mb /tmp/md", 1, "mv: .* nothing was moved")
+    expect("cat /tmp/ma /tmp/mb; ls /tmp/md; rm -r /tmp/ma /tmp/mb /tmp/md", 0, r"a\s+b\s*$")
     expect("cat /nothing", 1)
     expect("nosuchprogram", 127)
     expect("seq 1 20000 | sort -n | tail -n 1", 0, "20000")

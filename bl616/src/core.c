@@ -30,13 +30,13 @@ static struct {
     unsigned count;
 } s_files[FILES];
 static unsigned s_file; // the one whose places are being said
-static uint32_t s_game_size;
+static uint32_t s_sizes[FILES], s_tag;
 static bool s_open;
 static volatile bool s_busy;
 static bool s_slow;
 static unsigned s_hold = HOLD;
 static uint32_t s_seen[GOWIN_SEEN]; // of a first attempt that failed
-static const char *s_last = "none has been loaded since power-up";
+static const char *s_last = "none has been loaded since power-up", *s_wrong;
 
 uint32_t file_next(place_t *at, uint8_t *to, uint32_t most)
 {
@@ -101,7 +101,7 @@ static const char *load(uint8_t *part, bool *gone)
         return "the card does not answer";
     const char *wrong = pass(part, false, 0);
     if (!wrong && s_files[FILE_PROGRAM].count)
-        wrong = play_check(part, s_game_size);
+        wrong = play_check(part, s_sizes);
     if (wrong)
         return wrong;
     if (!gowin_open())
@@ -132,7 +132,7 @@ static const char *load(uint8_t *part, bool *gone)
 static void forget(void)
 {
     for (unsigned i = 0; i < FILES; i++)
-        s_files[i].count = 0;
+        s_files[i].count = s_sizes[i] = 0;
     s_file = FILE_CORE;
 }
 
@@ -171,6 +171,7 @@ static int go(void)
             core_reload();
     }
     free(memory);
+    s_wrong = wrong;
     if (wrong && !gone) {
         core_say("core: ");
         core_say(wrong);
@@ -200,6 +201,28 @@ static int add(int argc, char **argv)
     return 0;
 }
 
+// For `nes --saves`: what went wrong, and what there is to store.
+static int kept(int argc, char **argv)
+{
+    static const char *const names[KEPT] = { "battery", "state" };
+    if (argc == 2) {
+        if (s_wrong)
+            command_printf("wrong %s\n", s_wrong);
+        for (unsigned i = 0; i < KEPT; i++)
+            if (play_kept(i)->data)
+                command_printf("%s %08x %u %08x\n", names[i], (unsigned)s_tag, (unsigned)play_kept(i)->size,
+                               (unsigned)play_kept(i)->crc);
+        return 0;
+    }
+    for (unsigned i = 0; i < KEPT; i++) {
+        if (!strcmp(argv[2], names[i]) && play_kept(i)->data) {
+            command_write(play_kept(i)->data, play_kept(i)->size);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void show(const char *what, const uint32_t *seen)
 {
     if (seen[GOWIN_SEEN - 1])
@@ -224,9 +247,22 @@ int core_command(int argc, char **argv)
         s_file = FILE_PROGRAM;
         return 0;
     }
-    if (!strcmp(argv[1], "game") && argc == 3 && s_open) {
+    if (!strcmp(argv[1], "game") && argc == 4 && s_open) {
         s_file = FILE_GAME;
-        s_game_size = strtoul(argv[2], NULL, 10);
+        s_sizes[FILE_GAME] = strtoul(argv[2], NULL, 10);
+        s_tag = strtoul(argv[3], NULL, 16);
+        return 0;
+    }
+    if ((!strcmp(argv[1], "battery") || !strcmp(argv[1], "state")) && argc == 3 && s_open) {
+        s_file = *argv[1] == 'b' ? FILE_BATTERY : FILE_STATE;
+        s_sizes[s_file] = strtoul(argv[2], NULL, 10);
+        return 0;
+    }
+    if (!strcmp(argv[1], "kept") && argc <= 3)
+        return kept(argc, argv);
+    if (!strcmp(argv[1], "stored")) {
+        play_forget();
+        s_wrong = NULL;
         return 0;
     }
     if (!strcmp(argv[1], "hold") && argc == 3) {
