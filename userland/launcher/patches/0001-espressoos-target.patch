@@ -127,7 +127,7 @@ index b17a2f7..670a808 100644
  void rg_display_force_redraw(void);
  void rg_display_submit(const rg_surface_t *update, uint32_t flags);
 diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
-index 1dec0e1..6b8e0fb 100644
+index 1dec0e1..1a9c189 100644
 --- a/components/retro-go/rg_gui.c
 +++ b/components/retro-go/rg_gui.c
 @@ -235,7 +235,11 @@ bool rg_gui_set_font(int index)
@@ -168,7 +168,46 @@ index 1dec0e1..6b8e0fb 100644
  
              if (draw_width - x_offset < width) // Do not truncate glyphs
              {
-@@ -687,7 +698,8 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
+@@ -552,7 +563,16 @@ void rg_gui_draw_image(int x_pos, int y_pos, int width, int height, bool resampl
+     }
+ }
+ 
++#ifdef RG_TARGET_ESPRESSO
++void rg_gui_draw_icons(void)
++{
++    rg_gui_draw_icons_at(0, C_SILVER);
++}
++
++void rg_gui_draw_icons_at(int top, rg_color_t clock)
++#else
+ void rg_gui_draw_icons(void)
++#endif
+ {
+     rg_battery_t battery = rg_input_read_battery();
+     rg_network_t network = rg_network_get_info();
+@@ -561,6 +581,9 @@ void rg_gui_draw_icons(void)
+     int icon_height = RG_MAX(8, bar_height - 4);
+     int icon_top = RG_MAX(0, (bar_height - icon_height - 1) / 2);
+     int right = gui.margins.right;
++#ifdef RG_TARGET_ESPRESSO
++    icon_top += top;
++#endif
+ 
+     if (battery.present)
+     {
+@@ -614,7 +637,11 @@ void rg_gui_draw_icons(void)
+         struct tm *time = localtime(&time_sec);
+ 
+         sprintf(buffer, "%02d:%02d", time->tm_hour, time->tm_min);
++#ifdef RG_TARGET_ESPRESSO
++        rg_gui_draw_text(x_pos, top, 0, buffer, clock, gui.screen_buffer ? C_TRANSPARENT : C_BLACK, 0);
++#else
+         rg_gui_draw_text(x_pos, y_pos, 0, buffer, C_SILVER, gui.screen_buffer ? C_TRANSPARENT : C_BLACK, 0);
++#endif
+     }
+ }
+ 
+@@ -687,7 +714,8 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
  
      int box_x, box_y;
      int box_width = box_padding * 2;
@@ -178,7 +217,7 @@ index 1dec0e1..6b8e0fb 100644
      int inner_width = TEXT_RECT(title, 0).width;
      int col1_width = -1;
      int col2_width = -1;
-@@ -739,8 +751,9 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
+@@ -739,8 +767,9 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
      {
          int width = inner_width + row_padding_x * 2;
          rg_gui_draw_text(x, y, width, title, gui.style.box_header, gui.style.box_background, RG_TEXT_ALIGN_CENTER);
@@ -190,7 +229,7 @@ index 1dec0e1..6b8e0fb 100644
      }
  
      int list_top_i = 0;
-@@ -931,7 +944,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -931,7 +960,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
              else if (joystick & RG_KEY_DOWN) {
                  if (++sel > options_count - 1) sel = 0;
              }
@@ -202,7 +241,7 @@ index 1dec0e1..6b8e0fb 100644
                  event = RG_DIALOG_CANCEL;
              }
              else if (joystick & RG_KEY_LEFT && callback) {
-@@ -2018,8 +2035,10 @@ void rg_gui_options_menu(void)
+@@ -2018,8 +2051,10 @@ void rg_gui_options_menu(void)
          #if RG_SCREEN_BACKLIGHT
          {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
          #endif
@@ -213,6 +252,20 @@ index 1dec0e1..6b8e0fb 100644
          RG_DIALOG_END,
      };
      const rg_gui_option_t misc_options[] = {
+diff --git a/components/retro-go/rg_gui.h b/components/retro-go/rg_gui.h
+index 1d16673..5eea2af 100644
+--- a/components/retro-go/rg_gui.h
++++ b/components/retro-go/rg_gui.h
+@@ -124,6 +124,9 @@ void rg_gui_draw_rect(int x_pos, int y_pos, int width, int height, int border_si
+                       rg_color_t border_color, rg_color_t fill_color);
+ void rg_gui_draw_image(int x_pos, int y_pos, int width, int height, bool resample, const rg_image_t *img);
+ void rg_gui_draw_icons(void);
++#ifdef RG_TARGET_ESPRESSO
++void rg_gui_draw_icons_at(int top, rg_color_t clock);
++#endif
+ void rg_gui_draw_hourglass(void); // This should be moved to system or display...
+ void rg_gui_draw_status_bars(void);
+ void rg_gui_draw_virtual_keyboard(int x_pos, int y_pos, const rg_keyboard_layout_t *map, int cursor_pos, bool partial_redraw);
 diff --git a/components/retro-go/rg_input.c b/components/retro-go/rg_input.c
 index b49c05e..55a5b57 100644
 --- a/components/retro-go/rg_input.c
@@ -576,7 +629,7 @@ index 2586818..7922662 100644
      {
          [RG_LANG_EN] = "File properties",
 diff --git a/launcher/main/applications.c b/launcher/main/applications.c
-index 6af4768..369eb04 100644
+index 6af4768..9d165c7 100644
 --- a/launcher/main/applications.c
 +++ b/launcher/main/applications.c
 @@ -108,9 +108,14 @@ static void application_init(retro_app_t *app)
@@ -597,13 +650,14 @@ index 6af4768..369eb04 100644
  
      rg_storage_scandir(app->paths.roms, scan_folder_cb, app, RG_SCANDIR_RECURSIVE);
      rg_storage_scandir(app->paths.saves, scan_saves_cb, app, RG_SCANDIR_RECURSIVE);
-@@ -143,7 +148,15 @@ static void application_start(retro_file_t *file, int load_state)
+@@ -143,7 +148,16 @@ static void application_start(retro_file_t *file, int load_state)
          flags |= (load_state << 4) & RG_BOOT_SLOT_MASK;
      }
      bookmark_add(BOOK_TYPE_RECENT, file); // This could relocate *file, but we no longer need it
 +#ifdef RG_TARGET_ESPRESSO
 +    gui_save_config();
 +    rg_system_run(part, path);
++    gui_set_preview(gui_get_current_tab(), NULL); // It may have a save now
 +    free(part);
 +    free(name);
 +    free(path);
@@ -613,7 +667,7 @@ index 6af4768..369eb04 100644
  }
  
  static uint32_t crc_read_file(retro_file_t *file, bool interactive)
-@@ -662,11 +675,17 @@ static void application(const char *desc, const char *name, const char *exts, co
+@@ -662,11 +676,17 @@ static void application(const char *desc, const char *name, const char *exts, co
  {
      RG_ASSERT_ARG(desc && name && exts && part);
  
@@ -632,10 +686,20 @@ index 6af4768..369eb04 100644
      retro_app_t *app = calloc(1, sizeof(retro_app_t));
      apps[apps_count++] = app;
 diff --git a/launcher/main/gui.c b/launcher/main/gui.c
-index e98606e..5dc4e87 100644
+index e98606e..56efc61 100644
 --- a/launcher/main/gui.c
 +++ b/launcher/main/gui.c
-@@ -141,6 +141,14 @@ rg_image_t *gui_get_image(const char *type, const char *subtype)
+@@ -23,6 +23,9 @@ retro_gui_t gui;
+ 
+ static int max_visible_lines(const tab_t *tab, int *_line_height)
+ {
++#ifdef RG_TARGET_ESPRESSO
++    return list_lines(tab);
++#endif
+     int line_height = TEXT_RECT("ABC123", 0).height;
+     if (_line_height) *_line_height = line_height;
+     return (gui.height - (HEADER_HEIGHT + 6) - (tab->navpath ? line_height : 0)) / line_height;
+@@ -141,6 +144,14 @@ rg_image_t *gui_get_image(const char *type, const char *subtype)
      if (img)
          return img;
  
@@ -650,19 +714,21 @@ index e98606e..5dc4e87 100644
      // Then fallback to built-in images
      for (const binfile_t **img = builtin_images; *img; img++)
      {
-@@ -382,7 +390,11 @@ void gui_redraw(void)
+@@ -382,16 +393,27 @@ void gui_redraw(void)
      }
      else if (gui.browse)
      {
 +#ifdef RG_TARGET_ESPRESSO
-+        gui_draw_background(tab, 2); // Ours are dark already
++        gui_draw_background(tab, 1);
++        list_draw(tab);
 +#else
          gui_draw_background(tab, 4);
-+#endif
          gui_draw_header(tab, 0);
          gui_draw_status(tab);
          gui_draw_list(tab);
-@@ -391,7 +403,13 @@ void gui_redraw(void)
+         gui_draw_preview(tab);
++#endif
+     }
      else
      {
          gui_draw_background(tab, 0);
@@ -676,7 +742,7 @@ index e98606e..5dc4e87 100644
          // gui_draw_tab_indicator();
      }
  
-@@ -412,7 +430,12 @@ void gui_draw_preview(tab_t *tab)
+@@ -412,7 +434,12 @@ void gui_draw_preview(tab_t *tab)
  void gui_draw_background(tab_t *tab, int shade)
  {
      // We can't losslessly change shade, must reload!
@@ -689,38 +755,66 @@ index e98606e..5dc4e87 100644
      {
          rg_surface_free(tab->background);
          tab->background = NULL;
-@@ -420,6 +443,11 @@ void gui_draw_background(tab_t *tab, int shade)
+@@ -420,6 +447,11 @@ void gui_draw_background(tab_t *tab, int shade)
  
      if (!tab->background)
      {
 +#ifdef RG_TARGET_ESPRESSO
-+        tab->background = shade ? NULL : gui_get_image("page", tab->name);
++        tab->background = gui_get_image(shade ? "list" : "page", tab->name);
 +        tab->background_page = tab->background != NULL;
 +        if (!tab->background)
 +#endif
          tab->background = gui_get_image("background", tab->name); // Try background_<tabname>.png
          if (!tab->background)
              tab->background = gui_get_image("background", NULL); // Fallback to a background.png
+@@ -541,6 +573,10 @@ void gui_set_preview(tab_t *tab, rg_image_t *preview)
+         rg_surface_free(tab->preview);
+ 
+     tab->preview = preview;
++#ifdef RG_TARGET_ESPRESSO
++    if (!preview)
++        tab->about = NULL;
++#endif
+ }
+ 
+ void gui_load_preview(tab_t *tab)
+@@ -629,6 +665,10 @@ void gui_load_preview(tab_t *tab)
+         file->missing_cover |= (tab->preview ? 0 : 1) << type;
+     }
+ 
++#ifdef RG_TARGET_ESPRESSO
++    list_look(tab, file);
++#endif
++
+     if (!tab->preview && file->checksum && (show_missing_cover || errors))
+     {
+         RG_LOGD("No image found for '%s'\n", file->name);
 diff --git a/launcher/main/gui.h b/launcher/main/gui.h
-index fc3fe84..b248d83 100644
+index fc3fe84..2865c1e 100644
 --- a/launcher/main/gui.h
 +++ b/launcher/main/gui.h
-@@ -113,6 +113,9 @@ typedef struct tab_s {
+@@ -113,6 +113,12 @@ typedef struct tab_s {
      rg_image_t *logo;
      rg_image_t *preview;
      int background_shade;
 +#ifdef RG_TARGET_ESPRESSO
 +    bool background_page; // It has the console and the logo in it
++    const void *about; // The game that the next two are of
++    size_t about_size;
++    bool about_saved;
 +#endif
      gui_event_handler_t event_handler;
  } tab_t;
  
-@@ -140,6 +143,9 @@ typedef struct {
+@@ -140,6 +146,12 @@ typedef struct {
  
  extern retro_gui_t gui;
  extern const binfile_t *builtin_images[];
 +#ifdef RG_TARGET_ESPRESSO
 +extern const binfile_t *pixel_images[]; // userland/launcher/port/pixel.c
++int list_lines(const tab_t *tab); // userland/launcher/port/list.c
++void list_draw(tab_t *tab);
++void list_look(tab_t *tab, const void *of); // A retro_file_t
 +#endif
  
  tab_t *gui_add_tab(const char *name, const char *desc, void *arg, void *event_handler);

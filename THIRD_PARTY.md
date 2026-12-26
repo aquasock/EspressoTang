@@ -389,8 +389,8 @@ Two older files there were not changed with it: `readme.txt` of 2017 forbids the
 licence. The names and logos of the consoles are trademarks of their owners.
 
 The pictures in `userland/launcher/port/pixel/`, which the launcher shows, are made from them by
-`userland/launcher/pixel.py`: the background's tiles larger and in other colours, with the
-console and the logo at twice their size.
+`userland/launcher/pixel.py`: the backgrounds' and the border's tiles larger, more of them and
+in other colours, with the console at twice its size and the logo.
 
 ## The BL616's firmware
 
