@@ -72,7 +72,7 @@ def main():
         if rng.random() < .7:
             want[18] = value["Volume"] = rng.randrange(101)
         if rng.random() < .7:
-            want[19] = value["Mute"] = rng.random() < .5
+            value["Mute"] = rng.random() < .5       # a launcher before log 53 wrote it
         value["Other"] = rng.choice(["Volume", 'a "Mute": true', "\\", 7, None, [1, "Volume"]])
         items = list(value.items())
         rng.shuffle(items)
@@ -92,7 +92,7 @@ def main():
         return print("FAIL:", ran.stderr.decode()) or 1
     for i, (what, _, want) in enumerate(cases + cut):
         got = ran.stdout[20 * i:20 * i + 20]
-        sound = all(b < len(PAD) for b in got[:16]) and got[16] < 3 and got[17] < len(names) and got[18] <= 100 and got[19] < 2
+        sound = all(b < len(PAD) for b in got[:16]) and got[16] < 3 and got[17] < len(names) and got[18] <= 100 and got[19] == 0
         if not sound or want is not None and got != want:
             return print(f"FAIL: {what}: {got.hex()}, not {want and want.hex()}") or 1
     print(f"PASS: {len(cases + cut)} files")

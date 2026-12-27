@@ -102,19 +102,10 @@ static rg_gui_event_t volume_cb(rg_gui_option_t *option, rg_gui_event_t event)
         rg_settings_set_number(NES, "Volume", RG_MIN(RG_MAX(volume, 0), 100));
         return RG_DIALOG_REDRAW;
     }
-    sprintf(option->value, "%d%%", volume);
-    return RG_DIALOG_VOID;
-}
-
-static rg_gui_event_t mute_cb(rg_gui_option_t *option, rg_gui_event_t event)
-{
-    const bool mute = rg_settings_get_boolean(NES, "Mute", nes_defaults[NES_MUTE]);
-    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT || event == RG_DIALOG_ENTER)
-    {
-        rg_settings_set_boolean(NES, "Mute", !mute);
-        return RG_DIALOG_REDRAW;
-    }
-    strcpy(option->value, mute ? _("On") : _("Off"));
+    if (volume)
+        sprintf(option->value, "%d%%", volume);
+    else
+        strcpy(option->value, _("Mute"));
     return RG_DIALOG_VOID;
 }
 
@@ -183,10 +174,9 @@ static rg_gui_event_t open_nes(rg_gui_option_t *option, rg_gui_event_t event)
     if (event != RG_DIALOG_ENTER)
         return RG_DIALOG_VOID;
     const rg_gui_option_t options[] = {
-        {0, _("Picture shape"),     "-", RG_DIALOG_FLAG_NORMAL, &shape_cb},
+        {0, _("Aspect ratio"),      "-", RG_DIALOG_FLAG_NORMAL, &shape_cb},
         {0, _("Palette"),           "-", RG_DIALOG_FLAG_NORMAL, &palette_cb},
         {0, _("Volume"),            "-", RG_DIALOG_FLAG_NORMAL, &volume_cb},
-        {0, _("Mute"),              "-", RG_DIALOG_FLAG_NORMAL, &mute_cb},
         {0, _("Player 1 buttons"), NULL, RG_DIALOG_FLAG_NORMAL, &open_buttons},
         {NES_BUTTONS, _("Player 2 buttons"), NULL, RG_DIALOG_FLAG_NORMAL, &open_buttons},
         RG_DIALOG_END,

@@ -2,7 +2,8 @@
 // The settings of the NES's games, in a file that the launcher writes (its
 // port/settings.c) and `nes` reads for each game. TinyNES's player takes them as 20
 // bytes, its HostSettings: for each button of the NES which one of the pad it is, for
-// both pads, then the picture's shape and palette, the volume in percent, and mute.
+// both pads, then the picture's shape and palette, the volume in percent, and mute,
+// which stays off: a volume of 0 is silent.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -84,8 +85,6 @@ static inline void nes_settings_read(const char *json, uint8_t *to)
             const long volume = strtol(at, &end, 10);
             if (end != at && volume >= 0 && volume <= 100)
                 to[NES_VOLUME] = volume;
-        } else if (!strcmp(key, "Mute")) {
-            to[NES_MUTE] = !strncmp(at, "true", 4) || *at == '1';
         }
     }
 }
