@@ -212,7 +212,7 @@ directly. The console gets the screen back when the program ends, however it end
 what was said meanwhile. `fbtest` shows a test picture until HOME or Ctrl-C.
 
 `play FILE.wav` plays a WAV file of 16 or 24 bits over HDMI, as loud as Settings, Audio in the launcher
-has it, or `-v PERCENT`; `play -t HZ` a tone. A program writes pairs of 16-bit samples to `/dev/dsp`,
+has it, or `-v PERCENT`; with `-l` over and over without a gap; `play -t HZ` a tone. A program writes pairs of 16-bit samples to `/dev/dsp`,
 one program at a time, and sets the rate and volume by ioctl: `userland/c/espresso.h` has it for C.
 The board's speaker and a Pmod I2S2 play only in NES games so far.
 
@@ -234,6 +234,13 @@ menus. With "Autostart", in General there,
 the board starts with the launcher, and Quit in Settings, or Ctrl-C at the console, leads to the shell.
 Reset settings, in General too, asks, erases all the settings, those of the NES's games with them, and starts the launcher
 again; the favourites, what was played last and the saves stay.
+
+Behind the launcher plays one of the WAV files in `/sd/music`, over and over until the board is started
+again, and then the next by name; after a game it is the same one, from its beginning. Music in Settings, Audio, turns it
+off, and About the music shows `/sd/music/credits.txt`. The music is not part of this repository.
+`tools/music_files.sh` makes both from the album
+[A Bag of Chips \[Vol.3\]](https://zanelittle.bandcamp.com/album/a-bag-of-chips-vol-3) by Zane Little, which is under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 | pad | keyboard or USB console | |
 |---|---|---|
@@ -291,7 +298,8 @@ These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_te
 board in about a minute. `tools/sd_test.py` tests the SD card driver, with the test
 files on the card; it writes only to free sectors and puts them back.
 `tools/fb_test.py` tests `/dev/fb` and the C library, and `tools/launcher_test.py` the launcher.
-`tools/sound_test.py` tests the sound by recording it from an HDMI capture device on the PC, and
+`tools/sound_test.py` tests the sound by recording it from an HDMI capture device on the PC,
+`tools/music_test.py` the launcher's music in the same way, and
 `tests/sound/run.sh` the conversion of sample rates on the PC.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
 to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and

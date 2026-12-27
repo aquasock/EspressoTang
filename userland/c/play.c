@@ -3,6 +3,10 @@
 //
 //   play [-v PERCENT] FILE.wav...        16 or 24 bits, one or two channels
 //   play [-v PERCENT] -t HZ [SECONDS]    a tone, for tests
+//   play -l ...                          the file over and over, without a gap
+//   play -s ...                          on the sound that is its standard input, which
+//                                        the program that starts it opened, and whose
+//                                        volume that one sets
 //
 // As loud as Settings, Audio in the launcher has it, unless told otherwise. It
 // says how often there was nothing to play in time, if that happened.
@@ -66,8 +70,8 @@ static const char *finish(int sound)
     return NULL;
 }
 
-// NULL, or what is wrong.
-static const char *play_wav(FILE *file, int sound)
+// NULL, or what is wrong. A loop ends with the program that started this.
+static const char *play_wav(FILE *file, int sound, bool loop)
 {
     uint8_t head[40];
     if (fread(head, 1, 12, file) != 12 || memcmp(head, "RIFF", 4) || memcmp(head + 8, "WAVE", 4))
@@ -102,8 +106,19 @@ static const char *play_wav(FILE *file, int sound)
         return "a sample rate that cannot be played";
     static uint8_t raw[PAIRS * 6];
     const size_t each = bits / 8, frame = each * channels;
-    while (size >= frame) {
-        const size_t most = size / frame < PAIRS ? size / frame : PAIRS;
+    const long start = ftell(file);
+    const pid_t parent = getppid();
+    for (uint32_t left = size; left >= frame || loop;) {
+        if (loop && getppid() != parent)
+            return NULL;
+        if (left < frame) {
+            if (left == size)
+                return "no sound in it";
+            if (fseek(file, start, SEEK_SET))
+                return strerror(errno);
+            left = size;
+        }
+        const size_t most = left / frame < PAIRS ? left / frame : PAIRS;
         const size_t got = fread(raw, frame, most, file);
         for (size_t i = 0; i < got; i++)
             for (unsigned side = 0; side < 2; side++)       // the upper 16 bits
@@ -111,9 +126,12 @@ static const char *play_wav(FILE *file, int sound)
         const char *wrong = put(sound, got);
         if (wrong)
             return wrong;
-        if (got < most)
-            break;          // a file cut short is played as far as it goes
-        size -= got * frame;
+        left -= got * frame;
+        if (got < most) {   // a file cut short is played as far as it goes
+            if (!loop || ferror(file))
+                break;
+            size -= left, left = 0;
+        }
     }
     return ferror(file) ? strerror(EIO) : finish(sound);
 }
@@ -141,18 +159,25 @@ static const char *play_tone(int sound, double hz, double seconds)
 
 static int usage(void)
 {
-    puts("Usage: play [-v PERCENT] FILE.wav...\n       play [-v PERCENT] -t HZ [SECONDS]");
+    puts("Usage: play [-v PERCENT] [-l] FILE.wav...\n       play [-v PERCENT] -t HZ [SECONDS]");
     return 2;
 }
 
 int main(int argc, char **argv)
 {
     long volume = -1;
+    bool loop = false, given = false;
     double hz = 0;
     int i = 1;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
         char *end;
-        if (!strcmp(argv[i], "-v")) {
+        if (!strcmp(argv[i], "-l")) {
+            loop = true;
+            i--;
+        } else if (!strcmp(argv[i], "-s")) {
+            given = true;
+            i--;
+        } else if (!strcmp(argv[i], "-v")) {
             volume = strtol(argv[i + 1], &end, 10);
             if (*end || end == argv[i + 1] || volume < 0 || volume > 100)
                 return usage();
@@ -173,12 +198,13 @@ int main(int argc, char **argv)
     } else if (!hz && (i >= argc || argv[i][0] == '-')) {
         return usage();
     }
-    const int sound = sound_open();
+    const int sound = given ? 0 : sound_open();
     if (sound < 0) {
         printf("play: the sound: %s\n", strerror(errno));
         return 1;
     }
-    sound_volume(sound, volume < 0 ? set_volume() : (unsigned)volume);
+    if (!given || volume >= 0)
+        sound_volume(sound, volume < 0 ? set_volume() : (unsigned)volume);
     if (hz) {
         const char *wrong = play_tone(sound, hz, seconds);
         if (wrong)
@@ -188,7 +214,7 @@ int main(int argc, char **argv)
     int status = 0;
     for (; i < argc; i++) {
         FILE *file = fopen(argv[i], "rb");
-        const char *wrong = file ? play_wav(file, sound) : strerror(errno);
+        const char *wrong = file ? play_wav(file, sound, loop) : strerror(errno);
         if (file)
             fclose(file);
         if (wrong) {

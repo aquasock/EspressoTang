@@ -448,3 +448,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## The launcher's music
+
+Not in this repository, but played by the launcher from the SD card, where
+`tools/music_files.sh` puts it: "A Bag of Chips [Vol.3]" by Zane Little, 2025,
+https://zanelittle.bandcamp.com/album/a-bag-of-chips-vol-3, under the Creative Commons
+Attribution 4.0 International licence, https://creativecommons.org/licenses/by/4.0/.
+Changed: the loops are converted from FLAC of 24 bits to WAV of 16 bits. Zane Little has
+not endorsed this project. The launcher names the author, the source and the licence under
+Settings, Audio, About the music, from `credits.txt`, which must stay with the tracks.

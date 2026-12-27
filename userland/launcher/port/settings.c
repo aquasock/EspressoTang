@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Settings, the menu on HOME, and the menus in it. B and HOME close them.
 #include <rg_system.h>
+#include "music.h"
 #include "nes_settings.h"
 
 // In components/retro-go/rg_gui.c. They keep what is set in global.json.
@@ -60,7 +61,7 @@ static rg_gui_event_t open_video(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
-// For every emulator; each program reads it for itself as it starts.
+// For the music and every emulator, each of which reads it for itself as it starts.
 static rg_gui_event_t volume_cb(rg_gui_option_t *option, rg_gui_event_t event)
 {
     int volume = rg_settings_get_number(NS_GLOBAL, VOLUME_KEY, VOLUME_DEFAULT);
@@ -69,7 +70,9 @@ static rg_gui_event_t volume_cb(rg_gui_option_t *option, rg_gui_event_t event)
     if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT)
     {
         volume += event == RG_DIALOG_NEXT ? 5 : -5;
-        rg_settings_set_number(NS_GLOBAL, VOLUME_KEY, RG_MIN(RG_MAX(volume, 0), 100));
+        volume = RG_MIN(RG_MAX(volume, 0), 100);
+        rg_settings_set_number(NS_GLOBAL, VOLUME_KEY, volume);
+        music_volume(volume);
         return RG_DIALOG_REDRAW;
     }
     if (volume)
@@ -85,6 +88,8 @@ static rg_gui_event_t open_audio(rg_gui_option_t *option, rg_gui_event_t event)
         return RG_DIALOG_VOID;
     const rg_gui_option_t options[] = {
         {0, _("Volume"), "-", RG_DIALOG_FLAG_NORMAL, &volume_cb},
+        {0, _("Music"),  "-", RG_DIALOG_FLAG_NORMAL, &music_cb},
+        {0, _("About the music"), NULL, RG_DIALOG_FLAG_NORMAL, &music_about_cb},
         RG_DIALOG_END,
     };
     rg_gui_dialog(option->label, options, 0);

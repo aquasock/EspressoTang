@@ -19,7 +19,7 @@
 enum {
     READ = 0, WRITE = 1, OPEN = 2, CLOSE = 3, IOCTL = 4, EXIT = 5, SPAWN = 6,
     WAIT = 7, SEEK = 8, MKDIR = 9, UNLINK = 10, READDIR = 11, UPTIME = 12,
-    KILL = 16, TIME = 23, GETCWD = 29, GETPID = 32, STAT = 34, RENAME = 38, SLEEP = 50,
+    KILL = 16, TIME = 23, DUP2 = 27, GETCWD = 29, GETPID = 32, GETPPID = 33, STAT = 34, RENAME = 38, SLEEP = 50,
     HEAP = 51, SYNC = 52,
 };
 
@@ -58,6 +58,8 @@ ssize_t _write(int fd, const void *from, size_t size) { return checked(call(WRIT
 int _close(int fd) { return checked(call(CLOSE, fd, 0, 0, 0)); }
 off_t _lseek(int fd, off_t to, int whence) { return checked(call(SEEK, fd, to, whence, 0)); }
 int _getpid(void) { return call(GETPID, 0, 0, 0, 0); }
+int dup2(int from, int to) { return checked(call(DUP2, from, to, 0, 0)); }
+pid_t getppid(void) { return call(GETPPID, 0, 0, 0, 0); }
 int _kill(int pid, int signal) { return checked(call(KILL, pid, signal, 0, 0)); }
 int _unlink(const char *path) { return checked(call(UNLINK, (long)path, strlen(path), 0, 0)); }
 int mkdir(const char *path, mode_t mode) { (void)mode; return checked(call(MKDIR, (long)path, strlen(path), 0, 0)); }

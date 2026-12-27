@@ -499,7 +499,7 @@ index 79c534c..e54457e 100644
  #define RG_BASE_PATH_THEMES RG_BASE_PATH "/themes"
  #define RG_BASE_PATH_BORDERS RG_BASE_PATH "/borders"
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
-index 9f077a6..d14ef09 100644
+index 9f077a6..65ce2e4 100644
 --- a/components/retro-go/rg_system.c
 +++ b/components/retro-go/rg_system.c
 @@ -19,6 +19,12 @@
@@ -632,7 +632,24 @@ index 9f077a6..d14ef09 100644
  #endif
  }
  
-@@ -901,6 +929,18 @@ void rg_system_restart(void)
+@@ -855,8 +883,16 @@ void rg_system_event(int event, void *arg)
+         app.handlers.event(event, arg);
+ }
+ 
++#ifdef RG_TARGET_ESPRESSO // userland/launcher/port/music.c
++void music_start(void);
++void music_stop(void);
++#endif
++
+ static void shutdown_cleanup(void)
+ {
++#ifdef RG_TARGET_ESPRESSO
++    music_stop();
++#endif
+     exitCalled = true;
+     rg_display_clear(C_BLACK);                // Let the user know that something is happening
+     rg_gui_draw_hourglass();                  // ...
+@@ -901,6 +937,18 @@ void rg_system_restart(void)
      shutdown_cleanup();
  #ifdef ESP_PLATFORM
      esp_restart();
@@ -651,7 +668,7 @@ index 9f077a6..d14ef09 100644
  #else
      exit(1);
  #endif
-@@ -922,6 +962,51 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
+@@ -922,6 +970,53 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
      RG_PANIC("Failed to switch app!");
  }
  
@@ -677,6 +694,7 @@ index 9f077a6..d14ef09 100644
 +    pid_t child;
 +
 +    RG_LOGI("Running %s %s", name, args);
++    music_stop(); // A game has the sound for itself
 +    rg_settings_commit();
 +    rg_storage_commit();
 +    rg_input_deinit();
@@ -694,6 +712,7 @@ index 9f077a6..d14ef09 100644
 +    rg_display_take_back();
 +    rg_input_init();
 +    rg_input_wait_for_key(RG_KEY_ALL, false, 1000);
++    music_start();
 +    if (error)
 +        rg_gui_alert(name, strerror(error));
 +    return error ? -1 : WEXITSTATUS(status);
@@ -703,7 +722,7 @@ index 9f077a6..d14ef09 100644
  bool rg_system_have_app(const char *app)
  {
  #if defined(ESP_PLATFORM)
-@@ -930,6 +1015,9 @@ bool rg_system_have_app(const char *app)
+@@ -930,6 +1025,9 @@ bool rg_system_have_app(const char *app)
      char exe[strlen(app) + 5];
      sprintf(exe, "%s.exe", app);
      return rg_storage_stat(app).is_file || rg_storage_stat(exe).is_file;
@@ -713,7 +732,7 @@ index 9f077a6..d14ef09 100644
  #else
      return true;
  #endif
-@@ -979,6 +1067,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
+@@ -979,6 +1077,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
  
      if (level <= app.logLevel)
      {
@@ -1155,7 +1174,7 @@ index 147c5f6..e334e87 100644
  &banner_doom,
  &banner_favorite,
 diff --git a/launcher/main/main.c b/launcher/main/main.c
-index c857b85..22f2d57 100644
+index c857b85..8c287b4 100644
 --- a/launcher/main/main.c
 +++ b/launcher/main/main.c
 @@ -13,10 +13,15 @@
@@ -1380,3 +1399,14 @@ index c857b85..22f2d57 100644
  
      if (!rg_storage_ready())
      {
+@@ -469,5 +600,10 @@ void app_main(void)
+     heap_caps_malloc_extmem_enable(1024);
+ #endif
+ 
++#ifdef RG_TARGET_ESPRESSO
++    extern void music_start(void);
++    music_start();
++#endif
++
+     retro_loop();
+ }
