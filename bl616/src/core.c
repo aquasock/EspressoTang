@@ -204,10 +204,10 @@ static int add(int argc, char **argv)
     return 0;
 }
 
-// For `nes --saves`: what went wrong, and what there is to store.
+// For `nes --saves` and `gbc --saves`: what went wrong, and what there is to store.
 static int kept(int argc, char **argv)
 {
-    static const char *const names[KEPT] = { "battery", "state" };
+    static const char *const names[KEPT] = { "battery", "state", "clock" };
     if (argc == 2) {
         if (s_wrong)
             command_printf("wrong %s\n", s_wrong);
@@ -256,8 +256,8 @@ int core_command(int argc, char **argv)
         s_tag = strtoul(argv[3], NULL, 16);
         return 0;
     }
-    if ((!strcmp(argv[1], "battery") || !strcmp(argv[1], "state")) && argc == 3 && s_open) {
-        s_file = *argv[1] == 'b' ? FILE_BATTERY : FILE_STATE;
+    if ((!strcmp(argv[1], "battery") || !strcmp(argv[1], "state") || !strcmp(argv[1], "clock")) && argc == 3 && s_open) {
+        s_file = *argv[1] == 'b' ? FILE_BATTERY : *argv[1] == 's' ? FILE_STATE : FILE_CLOCK;
         s_sizes[s_file] = strtoul(argv[2], NULL, 10);
         return 0;
     }

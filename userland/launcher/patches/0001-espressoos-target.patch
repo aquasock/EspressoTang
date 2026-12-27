@@ -714,8 +714,8 @@ index 9f077a6..65ce2e4 100644
 +    rg_settings_commit();
 +    rg_storage_commit();
 +    rg_input_deinit();
-+    // Nes closes the screen to show what it says
-+    if (strcmp(name, "nes") == 0)
++    // These close the screen to show what they say
++    if (strcmp(name, "nes") == 0 || strcmp(name, "gbc") == 0)
 +        rg_display_lend_black();
 +    else
 +        rg_display_lend();
@@ -959,7 +959,7 @@ index 6af4768..f3a6bad 100644
      RG_ASSERT_ARG(desc && name && exts && part);
  
 +#ifdef RG_TARGET_ESPRESSO
-+    part = name; // A program for each system, which is given the game's path
++    part = strcmp(name, "gb") ? name : "gbc"; // A program for each system, which is given the game's path
 +#endif
 +
 +#ifndef RG_TARGET_ESPRESSO // Every system has its page, also without a program yet

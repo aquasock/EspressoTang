@@ -30,6 +30,7 @@ unsigned (*on_read)(unsigned char *to, unsigned most);
 void (*on_write)(const unsigned char *data, unsigned len);
 unsigned now_ms;
 int no_memory; // for more than this
+int no_memory_at, no_memory_times; // from the how manieth time on, and how many more
 unsigned char written[1 << 18];
 unsigned written_len;
 char lines[4096];
@@ -49,7 +50,7 @@ void host_reset(void)
     card_mine = 0;
     bridge.linked = true;
     lines[0] = 0;
-    no_memory = 0;
+    no_memory = no_memory_at = no_memory_times = 0;
 }
 
 int command_printf(const char *format, ...)
@@ -67,7 +68,15 @@ void play_write(const void *data, size_t len) { if (on_write) on_write(data, len
 uint32_t play_ms(void) { return now_ms; }
 void play_say(const char *line) { if (strlen(lines) + strlen(line) + 2 < sizeof(lines)) strcat(strcat(lines, line), "\n"); }
 
-void *play_memory(uint32_t size) { return no_memory && size > (unsigned)no_memory ? NULL : malloc(size); }
+void *play_memory(uint32_t size) 
+{
+    if (no_memory_at && --no_memory_at == 0) {
+        if (no_memory_times && no_memory_times--)
+            no_memory_at = 1;
+        return NULL;
+    }
+    return no_memory && size > (unsigned)no_memory ? NULL : malloc(size);
+}
 void command_write(const void *data, size_t len) { memcpy(written, data, len); written_len = len; }
 
 void core_say(const char *text) { strcat(said, text); }

@@ -135,8 +135,9 @@ uint32_t play_ms(void)
     return bflb_mtimer_get_time_ms();
 }
 
-// The radio's tasks take from the same.
-#define SPARE (48u << 10)
+// The radio's tasks take from the same; it has little to do during a game. With Wi-Fi,
+// 160 KB are free then, for a state of 84 KB and a battery save of 32.
+#define SPARE (32u << 10)
 
 void *play_memory(uint32_t size)
 {

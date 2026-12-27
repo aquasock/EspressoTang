@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// TinyNES in the FPGA: give its boot ROM the player, and the player its game and
-// what was saved in it, keep what it saves, and see when it is over. The protocol is that of its firmware/boot/load.c and
-// firmware/include/tinynes.h. No hardware here: tests/play runs it.
+// TinyNES or TinyGBC in the FPGA: give its boot ROM the player, and the player its game and
+// what was saved in it, keep what it saves, and see when it is over. The protocol is that of
+// their firmware/boot/load.c and firmware/include, the same but for the name. No hardware here: tests/play runs it.
 #ifndef PLAY_H
 #define PLAY_H
 
@@ -9,20 +9,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PLAY_GAME_MOST (2u << 20) // the player's CART_MAX
-#define PLAY_SAVE_MOST (128u << 10)
+#define PLAY_GAME_MOST (4u << 20) // TinyGBC's CART_MAX; TinyNES's is 2 MB, and each player says its own
+#define PLAY_SAVE_MOST (192u << 10) // a state holds the cartridge's memory, of which there may be 128 KB
 
-// The player's settings for the next game, in hex; its own defaults with NULL.
+// The player's settings for the next game, in hex; it keeps its own with NULL.
 bool play_settings(const char *hex);
 
 // Before the core is touched, with the card: look at the files, whose sizes
-// these are by their FILE_ number, 0 for no save or state. NULL if they can be
+// these are by their FILE_ number, 0 for none. NULL if they can be
 // sent, else why not. `part` has PART sectors and starts a cache line. What was
 // kept from the last game is gone. With `resume` the game goes on from the state.
 const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume);
 
 // Once the core has started. Returns when the game is over. NULL if nothing
-// went wrong. `flash` says whether the FPGA is still TinyNES's and has to load
+// went wrong. `flash` says whether the FPGA is still the player's core's and has to load
 // its flash; it is not after RECONFIG.
 const char *play_run(uint8_t *part, bool *flash);
 
@@ -30,8 +30,9 @@ const char *play_run(uint8_t *part, bool *flash);
 bool playing(void);
 
 // What the player saved in the last game, until it is forgotten: the cartridge's
-// battery save, as it left the game, and the last save state.
-enum { KEPT_BATTERY, KEPT_STATE, KEPT };
+// battery save, as it left the game, the last save state, and
+// what the cartridge's clock counts from.
+enum { KEPT_BATTERY, KEPT_STATE, KEPT_CLOCK, KEPT };
 typedef struct {
     uint8_t *data; // NULL for none
     uint32_t size, crc;
@@ -40,11 +41,11 @@ const kept_t *play_kept(unsigned which);
 void play_forget(void);
 
 // Provided by the rest of the firmware, or the test.
-void play_uart(bool tinynes); // at TinyNES's speed, or EspressoOS's; nothing is waiting then
+void play_uart(bool player); // at the players' speed, or EspressoOS's; nothing is waiting then
 size_t play_read(uint8_t *out, size_t max);
 void play_write(const void *data, size_t len);
 uint32_t play_ms(void);
 void *play_memory(uint32_t size); // for free(); NULL if the rest needs it
-void play_say(const char *line); // what TinyNES says, for a PC
+void play_say(const char *line); // what the player says, for a PC
 
 #endif

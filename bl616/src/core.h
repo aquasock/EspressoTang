@@ -13,19 +13,22 @@
 //   core begin
 //   core add SECTOR COUNT ...   the file's places on the card, in order
 //   core program                and the places added from here on are of the
-//                               program to give TinyNES's boot ROM,
+//                               program to give the core's boot ROM,
 //   core game BYTES TAG         and of the game this asks for (play.h), whose
 //                               tag, 32 bits, EspressoOS chooses,
 //   core battery BYTES          and of what was saved in it before,
 //   core state BYTES
+//   core clock BYTES            the file of a cartridge's clock
+//   core settings HEX           for the player
+//   core resume                 the game goes on from the state
 //   core go                     and EspressoOS says goodbye
 // For tests, until power-up:
 //   core hold N                 the length of the clocks
 //   core clear CLOCKS 0|1       how the FPGA is cleared (gowin_clocks, gowin_forget)
 // After a game:
 //   core kept                   lines: "wrong WHY" if something was, and
-//                               "battery TAG BYTES CRC", "state TAG BYTES CRC"
-//   core kept battery|state     its bytes
+//                               "battery TAG BYTES CRC", and so for state and clock
+//   core kept battery|state|clock     its bytes
 //   core stored                 forget them
 // If the file is no good, the FPGA has not been touched and EspressoOS gets a
 // line of plain text. If it fails later, the FPGA loads its flash. With a program

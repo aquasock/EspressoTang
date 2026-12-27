@@ -6,7 +6,7 @@
 //! (bl616/src/core.c). It has no file systems: it is told which sectors the file
 //! is in. The system is back when the FPGA loads its flash again.
 //!
-//! TinyNES's core gets more files: its player, from tools/player_file.py, a game,
+//! TinyNES's and TinyGBC's cores get more files: the player, from tools/player_file.py, a game,
 //! and what was saved in it. The BL616 hands them over, keeps what is saved, and has
 //! the FPGA load its flash when the game is over (bl616/src/play.c).
 
@@ -135,8 +135,9 @@ fn whole(path: &str) -> KResult<(Places, u64)> {
 
 /// Written by root: the path of a core's file, or a line each for it, a program, a
 /// game, the game's battery save and its save state, the last two "-" for none; then
-/// "resume" for the game to go on from that state, and "settings" with what the player
-/// is to have as its settings, in hex, as wanted. The BL616 tells whose what it keeps is by the CRC-32 of the game's path.
+/// "resume" for the game to go on from that state, "clock" with the file of the cartridge's
+/// clock, and "settings" with what the player is to have as its settings, in hex, as wanted.
+/// The BL616 tells whose what it keeps is by the CRC-32 of the game's path.
 pub struct CoreDevice;
 
 impl Device for CoreDevice {
@@ -151,9 +152,10 @@ impl Device for CoreDevice {
         let text = core::str::from_utf8(buf).map_err(|_| KError::InvalidArgument)?.trim_end_matches('\n');
         let mut paths: Vec<&str> = text.split('\n').collect();
         let options = paths.split_off(paths.len().min(5));
-        let fits = |option: &&str| match option.strip_prefix("settings ") {
-            Some(hex) => hex.len() <= 128 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
-            None => *option == "resume" && paths[4] != "-",
+        let fits = |option: &&str| match option.split_once(' ') {
+            Some(("settings", hex)) => hex.len() <= 128 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            Some(("clock", path)) => path.starts_with('/'),
+            _ => *option == "resume" && paths[4] != "-",
         };
         if !options.iter().all(fits) {
             return Err(KError::InvalidArgument);
@@ -169,7 +171,8 @@ impl Device for CoreDevice {
             more.push((String::from("core program"), look(program, PROGRAM)?));
             let (places, size) = whole(game)?;
             more.push((alloc::format!("core game {size} {:08x}", !crc32(!0, game.as_bytes())), places));
-            for (name, path) in [("battery", battery), ("state", state)] {
+            let clock = options.iter().find_map(|option| option.strip_prefix("clock ")).unwrap_or("-");
+            for (name, path) in [("battery", battery), ("state", state), ("clock", clock)] {
                 if path != "-" {
                     let (places, size) = whole(path)?;
                     more.push((alloc::format!("core {name} {size}"), places));
@@ -182,7 +185,7 @@ impl Device for CoreDevice {
             link::command(line)?;
             say(places)?;
         }
-        for option in options {
+        for option in options.iter().filter(|option| !option.starts_with("clock ")) {
             link::command(&alloc::format!("core {option}"))?;
         }
         scheduler::spawn("core", go, 0, 0, PRIO_DEFAULT + 10)?;

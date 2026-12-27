@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run what the BL616 does to play a game, bl616/src/play.c, on the PC, against
-a TinyNES that takes programs as its boot ROM does.
+a TinyNES or TinyGBC that takes programs as its boot ROM does.
 
     tests/play/run.py             with a link, a card and a user that do as asked
     tests/play/run.py --mutants   show that planted bugs are caught
@@ -30,6 +30,18 @@ MUTANTS = [
     ("play.c", "return NAK; // and this was why", "return 0;"),
     ("play.c", "return reply(CHECK_MS) ? ", "return false ? "),
     ("play.c", "    // After RECONFIG, EspressoOS needs the card.\n    card_give();\n", ""),
+    ("play.c", '"TinyGBC "', '"TinyXXX "'),
+    ("play.c", '{ "WANT ", "SETTINGS WANT ", "LOAD", NULL }', '{ "WANT ", "LOAD", NULL }'),
+    ("play.c", "FILE_STATE, FILE_CLOCK }", "FILE_CLOCK, FILE_STATE }"),
+    ("play.c", 'which != KEPT_STATE;', 'which == KEPT_BATTERY;'),
+    ("play.c", ' || said("RTC DONE")', ''),
+    ("play.c", "        drop(&s_kept[which]);\n        s_saving.kept.data = play_memory(size);", "        drop(&s_kept[which]);"),
+    ("play.c", "if (s_give_size[i] > PLAY_SAVE_MOST)", "if (false)"),
+    ("play.c", "which != KEPT_STATE && s_kept[KEPT_STATE].data", "false"),
+    ("play.c", "    s_lost[which] = !s_saving.kept.data;\n", ""),
+    ("play.c", "    memset(s_lost, 0, sizeof(s_lost));\n", ""),
+    ("play.c", '"GB STATE LOAD ", ', ''),
+    ("core.c", " : *argv[1] == 's' ? FILE_STATE : FILE_CLOCK", " : FILE_STATE"),
     ("play.c", "gone && now - s_heard.frame_ms > gone", "false"),
     ("play.c", "now - s_heard.frame_ms > gone", "now - start > gone"),
     ("play.c", "strtoul(room, NULL, 16) < GAME_HEAD + s_game_size", "false"),
@@ -44,22 +56,21 @@ MUTANTS = [
     ("play.c", "s->used += n;", "s->used += n + 1;"),
     ("core.c", "s_file = FILE_GAME;", ""),
     ("core.c", "s_tag = strtoul(argv[3], NULL, 16);", ""),
-    ("core.c", "*argv[1] == 'b' ? FILE_BATTERY : FILE_STATE", "FILE_STATE"),
+    ("core.c", "*argv[1] == 'b' ? FILE_BATTERY :", "*argv[1] == 'x' ? FILE_BATTERY :"),
     ("core.c", "        play_forget();\n", ""),
     ("core.c", "        s_wrong = NULL;\n", ""),
     ("core.c", "s_files[i].count = s_sizes[i] = 0;", "s_files[i].count = 0;"),
-    ("play.c", "    play_forget();\n    const char", "    const char"),
-    ("play.c", 'return which == KEPT_BATTERY ? "the save on the card is not this game\'s" : NULL;', "return NULL;"),
-    ("play.c", "if (s.have != room)", "if (false)"),
-    ("play.c", 'strstr(end, "BLANK") ||', ""),
+    ("play.c", "    play_forget();\n    for (unsigned", "    for (unsigned"),
+    ("play.c", 'return i == KEPT_BATTERY ? "the save on the card is not this game\'s" : NULL;', "return NULL;"),
+    ("play.c", "if (size != room)", "if (false)"),
+    ("play.c", ' || strstr(end, "BLANK")', ""),
     ("play.c", "size > PLAY_SAVE_MOST || strstr", "strstr"),
-    ("play.c", "size > PLAY_SAVE_MOST || !(give", "!(give"),
     ("play.c", "s_saving.have == s_saving.kept.size &&", "true &&"),
     ("play.c", "crc32_update(0, s_saving.kept.data, s_saving.kept.size) == s_saving.kept.crc", "true"),
     ("play.c", "if (s_saving.have >= s_saving.kept.size)", "if (s_saving.have > s_saving.kept.size)"),
     ("play.c", "s_heard.head[3] == 0x20 && hear_text(byte)", "hear_text(byte)"),
-    ("play.c", "    saving_stop();\n    const char *wrong", "    const char *wrong"),
-    ("play.c", "0, 1, 6, 7, 2, 3, 4, 5, 0, 1, 6,", "1, 0, 6, 7, 2, 3, 4, 5, 0, 1, 6,"),
+    ("play.c", "    saving_stop();\n    memset(s_lost", "    memset(s_lost"),
+    ("play.c", "    s_settings_size = 0;\n", ""),
     ("core.c", "!s_files[FILE_PROGRAM].count != !s_files[FILE_GAME].count", "false"),
     ("core.c", "s_files[i].count = s_sizes[i] = 0;", "s_files[0].count = 0;"),
     ("core.c", "        s_busy = false;\n        bool flash;", "        bool flash;"),
@@ -67,9 +78,9 @@ MUTANTS = [
     ("core.c", "    play_settings(NULL);\n", ""),
     ("core.c", '"settings") && argc == 3 && s_open', '"settings") && argc == 3'),
     ("core.c", "return !play_settings(argv[2]);", "return play_settings(argv[2]), 0;"),
-    ("play.c", "strlen(hex) != 2 * sizeof(s_settings) || ", ""),
-    ("play.c", " || strspn(hex, \"0123456789abcdef\") != 2 * sizeof(s_settings)", ""),
-    ("play.c", "{ hex[2 * i], hex[2 * i + 1], 0 }", "{ hex[2 * i + 1], hex[2 * i], 0 }"),
+    ("play.c", "digits > 2 * sizeof(s_settings) || ", ""),
+    ("play.c", " || strspn(hex, \"0123456789abcdef\") != digits", ""),
+    ("play.c", "{ hex[2 * s_settings_size], hex[2 * s_settings_size + 1], 0 }", "{ hex[2 * s_settings_size + 1], hex[2 * s_settings_size], 0 }"),
     ("core.c", " && s_files[FILE_STATE].count) {", ") {"),
     ("play.c", "!s_resume || resume()", "true"),
     ("play.c", "!s_resume || resume()", "resume()"),
@@ -78,12 +89,12 @@ MUTANTS = [
     ("play.c", "while (!answered && play_ms() - start < RESUME_MS) {", "while (!answered) {"),
     ("play.c", "while (!answered && play_ms() - start < RESUME_MS) {", "while (play_ms() - start < RESUME_MS) {"),
     ("play.c", 'answered && strstr(s_heard.line, "LOAD OK")', "answered"),
-    ("play.c", "NULL, PRESS_MS, 0)", "NULL, 10 * PRESS_MS, 0)"),
+    ("play.c", "answer, PRESS_MS, 0)", "answer, 10 * PRESS_MS, 0)"),
 ]
 PROGRAM_AT = 0x40000000
+CLOCK_AT = 0x40380a40
 GAME_AT = 0x40300010
 BATTERY_AT, STATE_AT, SETTINGS_AT = 0x40361000, 0x40362f08, 0x40090d98
-SETTINGS = bytes([0, 1, 6, 7, 2, 3, 4, 5] * 2 + [0, 0, 100, 0])
 HOME_R, RELEASED = bytes.fromhex("aa00050918000000"), bytes.fromhex("aa00050900000000")
 ATONCE = 12
 LIMIT = 200_000     # of virtual ms: whoever waits longer hangs
@@ -125,12 +136,13 @@ build.count = 0
 
 
 
-class TinyNES:
+class Player:
     """Its core, from the load on: the boot ROM, then the player. What it says
     is a list of (time, bytes)."""
 
     def __init__(self, now, **ways):
         self.now, self.ways = now, dict(ways)
+        self.name, self.short = self.way("name", "TinyNES"), self.way("name", "TinyNES")[4:].replace("GBC", "GB")
         self.out, self.box = [], {}
         self.input, self.expects, self.block = b"", "header", None
         self.running = self.linked = False
@@ -208,12 +220,12 @@ class TinyNES:
         if data != HOME_R or self.answered or not answer:
             return
         self.answered = True
-        line = f"TinyNES NES STATE LOAD {answer}\r\n".encode()
+        line = f"{self.name} {self.short} STATE LOAD {answer}\r\n".encode()
         self.out.append((self.now + self.way("slow", 20), b"\xaa" + struct.pack(">HB", len(line) + 1, 0x20) + line))
         self.out.sort(key=lambda said: said[0])
 
     def loaded(self):
-        self.text(f"TinyNES RUN {self.address:08x}")
+        self.text(f"{self.name} RUN {self.address:08x}")
         if not self.running:
             self.running = True
             if self.way("crash"):
@@ -221,25 +233,35 @@ class TinyNES:
                 return self.rom(500)
             if self.way("mute"):
                 return
-            self.text(f"TinyNES WANT {GAME_AT:08x} {self.way('room', (2 << 20) + 8):08x}", 100)
-            return
+            if self.name == "TinyGBC":      # twice, as it does
+                self.asks = [("SETTINGS", SETTINGS_AT, self.way("takes"))] * 2 + ["game"]
+                return self.ask()
+            return self.ask_game()
         if self.way("refuse"):
-            self.text("TinyNES NES BAD CART")
-            self.text("TinyNES EXIT 1")
+            self.text(f"{self.name} {self.short} BAD CART")
+            self.text(f"{self.name} EXIT 1")
             return self.rom(400)
         if self.address == GAME_AT:
-            self.text("TinyNES NES ZIP Game.nes 40976")
+            self.text(f"{self.name} {self.short} ZIP Game.nes 40976")
             self.asks = [("NVRAM", BATTERY_AT, self.way("battery"))] * bool(self.way("battery")) + [
-                ("STATE", STATE_AT, self.way("state", 13_843)), ("SETTINGS", SETTINGS_AT, 20)]
+                ("STATE", STATE_AT, self.way("state", 13_843))] + [("RTC", CLOCK_AT, self.way("clock"))] * bool(self.way("clock")) + [
+                ("SETTINGS", SETTINGS_AT, self.way("takes", 20))] * (self.name == "TinyNES")
         elif self.address == BATTERY_AT:
-            self.text(f"TinyNES NVRAM GOT {self.size} {self.crc:08x}")
+            self.text(f"{self.name} NVRAM GOT {self.size} {self.crc:08x}")
         self.ask()
+
+    def ask_game(self):
+        self.ask_until = None
+        self.text(f"{self.name} WANT {GAME_AT:08x} {self.way('room', (2 << 20) + 8):08x}", 100)
 
     def ask(self):
         """For the next thing, once the last has come or a second has gone."""
+        if self.asks == ["game"] or self.asks and self.asks[-1] == "game" and SETTINGS_AT in self.box:
+            self.asks = []
+            return self.ask_game()
         if self.asks:
             what, address, size = self.asks.pop(0)
-            self.text(f"TinyNES {what} WANT {address:08x} {size:08x}")
+            self.text(f"{self.name} {what} WANT {address:08x} {size:08x}")
             self.ask_until = self.said + 1000
             return
         self.ask_until = None
@@ -250,9 +272,9 @@ class TinyNES:
         text that end at 128 bytes or a line feed; a battery in lines of hex."""
         crc = zlib.crc32(data) if crc is None else crc
         for _ in range(2):
-            self.text("TinyNES STATE BEGIN" if kind == "state" else "TinyNES NVRAM BEGIN", 16)
+            self.text(f"{self.name} STATE BEGIN" if kind == "state" else f"{self.name} NVRAM BEGIN", 16)
         if kind == "state":
-            self.text(f"TinyNES STATE DATA {len(data)} {crc:08x}", 16)
+            self.text(f"{self.name} STATE DATA {len(data)} {crc:08x}", 16)
             lost = self.way("lose")
             while data:
                 n = min(data.find(b"\n") + 1 or 128, 128)
@@ -263,18 +285,19 @@ class TinyNES:
                     self.say(b"\xaa" + struct.pack(">HB", len(part) + 1, 0x20) + part, 8)
                 if self.way("reconfig") == 2 and len(data) < 3000:
                     return False
-            self.text("TinyNES NES STATE SENT")
+            self.text(f"{self.name} {self.short} STATE SENT")
             return True
-        self.text(f"TinyNES NVRAM SAVE {len(data)} {crc:08x}" + " BLANK" * (data == data[:1] * len(data)), 4)
+        what = "RTC" if kind == "clock" else "NVRAM"
+        self.text(f"{self.name} {what} SAVE {len(data)} {crc:08x}" + " BLANK" * (data == data[:1] * len(data)), 4)
         for at in range(0, len(data), 32):
             self.text(data[at:at + 32].hex(), 4)
         if self.way("extra"):
             self.text("00" * 32, 4)
-        self.text(f"TinyNES NVRAM DONE {crc:08x}", 4)
+        self.text(f"{self.name} {what} DONE {crc:08x}", 4)
         return True
 
     def play(self):
-        self.text("TinyNES LINK")
+        self.text(f"{self.name} LINK")
         self.linked, self.plays_at = True, self.said
         for data in self.way("states", []):
             if not self.saved("state", data, self.way("state_crc", None)):
@@ -293,16 +316,18 @@ class TinyNES:
         self.said = end
         if self.way("reconfig"):
             return
-        self.text("TinyNES NES FRAMES=3600 AVG=8000")
+        self.text(f"{self.name} {self.short} FRAMES=3600 AVG=8000")
         if self.way("leaves", None):
             self.saved("battery", self.ways["leaves"])
-        self.text("TinyNES EXIT 0")
+        if self.way("leaves_clock"):
+            self.saved("clock", self.ways["leaves_clock"])
+        self.text(f"{self.name} EXIT 0")
         self.linked = False
         self.rom(0)
 
     def rom(self, after):
         self.running = False
-        self.say(b"\r\nTinyNES AE350 boot ROM\r\n", after)
+        self.say(f"\r\n{self.name} AE350 boot ROM\r\n".encode(), after)
         self.next_line = self.said + 100
 
     def read(self, most):
@@ -317,9 +342,9 @@ class TinyNES:
         if self.dead_at is None and not self.running and self.expects == "header" and self.now >= self.next_line:
             self.next_line = self.now + 1000
             if not self.way("no_rom") and not self.input:
-                self.text("TinyNES AE350 C OK UNC=0491d418 CAC=001f696a")
-                self.text("TinyNES SDRAM OK 32M")
-                self.text("TinyNES LOAD")
+                self.text(f"{self.name} AE350 C OK UNC=0491d418 CAC=001f696a")
+                self.text(f"{self.name} SDRAM OK 32M")
+                self.text(f"{self.name} LOAD")
         data = b""
         while self.out and self.out[0][0] <= self.now and len(data) + len(self.out[0][1]) <= most:
             data += self.out.pop(0)[1]
@@ -335,7 +360,7 @@ class Board:
         def uart(tinynes):
             self.speeds.append(tinynes)
             if tinynes:
-                self.nes = TinyNES(self.now.value, **self.ways)
+                self.nes = Player(self.now.value, **self.ways)
 
         @C.CFUNCTYPE(C.c_uint, C.POINTER(C.c_ubyte), C.c_uint)
         def read(to, most):
@@ -343,7 +368,7 @@ class Board:
                 os._exit(7)     # it hangs; there is no way out through C
             self.nes.now = self.now.value
             data = self.nes.read(most)
-            if self.nes.plays_at <= self.now.value and not self.nes.out == [] and C.c_int.in_dll(lib, "card_mine").value:
+            if self.nes.plays_at < self.now.value and not self.nes.out == [] and C.c_int.in_dll(lib, "card_mine").value:
                 self.card_kept = True
             if data:
                 C.memmove(to, data, len(data))
@@ -440,9 +465,9 @@ def test(lib):
     there = loaded + ["take", "give", "espresso"]
     back = ["open", "reload", "close"]
 
-    for size in (1, 511, 512, 8184, 8185, 40_976, 2 << 20):
+    for size in (1, 511, 512, 8184, 8185, 40_976, 2 << 20, 4 << 20):
         game = rng.randbytes(size)
-        check(f"a game of {size}", board.run(core, program, game, seed=size) == 0)
+        check(f"a game of {size}", board.run(core, program, game, seed=size, room=(4 << 20) + 8) == 0)
         check("the player, whole", board.nes.box.get(PROGRAM_AT) == body)
         check("the game, whole", board.nes.box.get(GAME_AT) == b"TNR1" + struct.pack("<I", size) + game)
         check("in order, and back", board.events == there + back)
@@ -486,7 +511,7 @@ def test(lib):
     battery, state, state2 = rng.randbytes(8192), rng.randbytes(13_843), rng.randbytes(13_843)
     old = {"battery": battery, "state": state}
     check("nothing saved", board.run(core, program, game) == 0 and board.kept() == ({}, None))
-    check("the settings", board.nes.box.get(SETTINGS_AT) == SETTINGS)
+    check("no settings", SETTINGS_AT not in board.nes.box)
     check("saves given", board.run(core, program, game, saves=old, battery=8192) == 0)
     check("whole", board.nes.box.get(BATTERY_AT) == battery and board.nes.box.get(STATE_AT) == state)
     check("and not given back", board.kept() == ({}, None))
@@ -517,9 +542,13 @@ def test(lib):
     check("a state, then RECONFIG", board.run(core, program, game, states=[state], reconfig=1) == 0 and board.kept()[0] == {"state": state})
     check("RECONFIG in a state", board.run(core, program, game, states=[state, state2], reconfig=2) == 0)
     check("nothing half", board.kept() == ({}, None) and board.events[-1] == "espresso")
-    check("no room for it", board.run(core, program, game, states=[state], leaves=left, faults={"no_memory": 9000}) == 0
-          and board.kept()[0] == {"battery": left} and board.events[-3:] == back)
-    huge = rng.randbytes((128 << 10) + 1)
+    check("no room for it", board.run(core, program, game, states=[state], leaves=left, faults={"no_memory": 9000}) == 1
+          and board.kept() == ({"battery": left}, "there was no memory for the save state") and board.events[-3:] == back)
+    check("none for a battery", board.run(core, program, game, leaves=left, faults={"no_memory": 100}) == 1
+          and board.kept() == ({}, "there was no memory for the battery save"))
+    check("a state makes room for a battery", board.run(core, program, game, states=[state], leaves=left, faults={"no_memory_at": 2, "no_memory_times": 1}) == 1
+          and board.kept() == ({"battery": left}, "there was no memory for the save state"))
+    huge = rng.randbytes((192 << 10) + 1)
     check("a huge one", board.run(core, program, game, states=[huge]) == 0 and board.kept() == ({}, None))
     board.run(core, program, game, leaves=left)
     check("a new game forgets the last", board.run(core, program, game) == 0 and board.kept() == ({}, None))
@@ -527,11 +556,25 @@ def test(lib):
     # The settings the user has chosen, for that game.
     chosen = bytes([1, 0, 7, 6, 3, 2, 5, 4] + [7, 6, 5, 4, 3, 2, 1, 0] + [2, 0x17, 0x5f, 1])
     check("settings chosen", board.run(core, program, game, settings=chosen) == 0 and board.nes.box.get(SETTINGS_AT) == chosen)
-    check("and not for the next", board.run(core, program, game) == 0 and board.nes.box.get(SETTINGS_AT) == SETTINGS)
+    check("and not for the next", board.run(core, program, game) == 0 and SETTINGS_AT not in board.nes.box)
     check("not before a game", board.command("settings", chosen.hex()) == 1)
     board.command("begin")
-    for wrong in ("", chosen.hex()[:-1], chosen.hex() + "0", chosen.hex() + "x", chosen.hex()[:-1] + "x", "-1" * 20):
+    for wrong in ("", chosen.hex()[:-1], chosen.hex() + "0", chosen.hex() + "x", chosen.hex()[:-1] + "x", "-1" * 20, "00" * 65):
         check(f"settings refused: {wrong}", board.command("settings", *[wrong] * bool(wrong)) == 1)
+
+    # TinyGBC, whose cartridges may have a clock.
+    clock, clock2 = rng.randbytes(8), rng.randbytes(8)
+    gbc = {"name": "TinyGBC", "battery": 32768, "state": 59_629, "clock": 8, "takes": 24, "room": (4 << 20) + 8}
+    old_gbc = {"battery": rng.randbytes(32768), "state": rng.randbytes(59_629), "clock": clock}
+    check("TinyGBC", board.run(core, program, game, saves=old_gbc, settings=bytes(range(24)), resume=True, states=[state2],
+                               leaves=left, leaves_clock=clock2, **gbc) == 0)
+    check("resumed too", board.nes.answered)
+    check("all it asked for", [board.nes.box.get(at) for at in (BATTERY_AT, STATE_AT, CLOCK_AT, SETTINGS_AT)] == [*old_gbc.values(), bytes(range(24))])
+    check("all it kept", board.kept() == ({"battery": left, "state": state2, "clock": clock2}, None))
+    check("TinyGBC and RECONFIG", board.run(core, program, game, reconfig=1, **gbc) == 0 and board.events == there)
+    check("20 bytes of settings are not for it", board.run(core, program, game, settings=chosen, **gbc) == 0 and SETTINGS_AT not in board.nes.box)
+    check("room for one state only", board.run(core, program, game, states=[state, state2], faults={"no_memory_at": 2}) == 0
+          and board.kept()[0] == {"state": state2})
 
     # A state that the game goes on from, as if HOME and R were pressed.
     def pressed():
@@ -564,10 +607,11 @@ def test(lib):
     refused("a player cut short", "cut short", program=program[:-5000])
     refused("a core for a player", "not one", program=core)
     refused("no game", "empty", size=0)
-    refused("a large game", "too large", size=(2 << 20) + 1)
+    refused("a large game", "too large", size=(4 << 20) + 1)
     refused("a game cut short", "cannot be read", cut=1)
     refused("a huge save", "too large", saves={"battery": huge})
-    refused("no memory for a save", "too large", saves=old, faults={"no_memory": 9000})
+    check("a save given without memory for it", board.run(core, program, game, saves=old, battery=8192, faults={"no_memory": 1}) == 0
+          and board.nes.box.get(STATE_AT) == state)
     check("a player without a game", board.run(core, program, game, skip=("game",)) == 1 and board.events == [])
     check("only a core after a game", board.run(core, program, game) == 0 and
           board.run(core, program, game, skip=("program", "game")) == 0 and board.events == loaded[:-1])

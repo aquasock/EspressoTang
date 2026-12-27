@@ -226,16 +226,16 @@ under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick o
 
 `launcher` is [retro-go](https://github.com/ducalex/retro-go)'s, for choosing a game with a
 gamepad: a tab for each system there is a program for, favourites and what was played
-last. Games go into `/sd/media/nes`, in folders if you like, and may be zipped; a cover is a
-PNG in `/sd/launcher_media/artwork/nes` of the same name, shown up to 320x252 at twice its size. Choosing
-one runs `nes GAME`, and after the game the launcher comes back at the same place. Resume game
+last. Games go into `/sd/media/nes`, `/sd/media/gb` and `/sd/media/gbc`, in folders if you like, and may be zipped; a cover is a
+PNG in `/sd/launcher_media/artwork/nes`, or `gb` or `gbc`, of the same name, shown up to 320x252 at twice its size. Choosing
+one runs `nes GAME` or `gbc GAME`, and after the game the launcher comes back at the same place. Resume game
 goes on from the game's save state, and Delete save erases its battery save but not that state;
 each can be chosen only if there is one. Its
 settings and lists are in `/etc/launcher`, the settings as retro-go's JSON: `global.json` has
 what is one for all programs and `launcher.json` the launcher's own. Settings, on HOME, has the
 menus. With "Autostart", in General there,
 the board starts with the launcher, and Quit in Settings, or Ctrl-C at the console, leads to the shell.
-Reset settings, in General too, asks, erases all the settings, those of the NES's games with them, and starts the launcher
+Reset settings, in General too, asks, erases all the settings, those of the games with them, and starts the launcher
 again; the favourites, what was played last and the saves stay.
 
 Behind the launcher plays one of the WAV files in `/sd/launcher_media/music`, over and over until the board is started
@@ -275,19 +275,32 @@ started by way of `/etc/next`, puts them on the card, so switching the power off
 them. If they cannot be written it says so, and `nes --saves` tries again, until the next game. A
 battery save of the wrong size for its game stops the game from starting, so that it is not replaced.
 
+`gbc GAME` does the same for a Game Boy's or a Game Boy Color's game, a `.gb`, a `.gbc` or a `.zip` with one, of at
+most 4 MB, on [TinyGBC](https://github.com/aquasock/TinyGBC): `/sd/cores/tinygbc.core` and `/sd/cores/tinygbc.play`.
+The saves and states of a game under `/sd/media/gb` are in `/sd/media/saves/gb` and `/sd/media/states/gb`, those of any
+other in the folders `gbc`. A cartridge with a clock, such as Pokemon Gold's, has it in a `.rtc` beside its save; it
+goes on while the board is off, and needs the date: without one, as with no DS3231, the game's clock is not
+kept. The BL616 has only so much
+memory until the saves are on the card, about 130 KB with Wi-Fi: the states of the few cartridges with 64 KB
+or more of their own memory may not fit, and then the battery save comes first and the launcher's screen says
+that the state was not kept.
+
 The volume, down to Mute, is under Audio in the launcher's Settings and is for every emulator: "Volume" in
 `global.json`, in percent, 100 if it is not there. NES has the aspect ratio, one of 24 palettes and
 which button of the pad is which of the NES's, for each player; a button picked that is in use
 changes places with the other. The left stick always steers, and HOME's combinations stay; L or R
 with a job of its own does that as well when it is pressed with HOME.
 They are in `/etc/launcher/nes.json`, `nes` reads both files for every game, and what is not there or
-makes no sense is as TinyNES has it. A change is for the next game started.
+makes no sense is as TinyNES has it. GBC, for both of its pages, has the palette of the Game Boy's games, which have no
+colours of their own, the correction of the Color's colours to how its screen showed them, and the buttons, in `gbc.json`. A change is for the next game started.
 
-From a TinyNES checkout beside this one, the files are made with
+From checkouts of TinyNES and TinyGBC beside this one, the files are made with
 
 ```sh
 tools/core_file.py ../TinyNES/build/ae350_soc/ae350_soc.fs tinynes.core
 tools/player_file.py ../TinyNES/build/firmware/apps/nes_play/tinynes-play.elf tinynes.play
+tools/core_file.py ../TinyGBC/build/ae350_soc/ae350_soc.fs tinygbc.core
+tools/player_file.py ../TinyGBC/build/firmware/apps/gb_card/tinygbc-play.elf tinygbc.play
 ```
 
 `make` gets retro-go from GitHub the first time; `userland/launcher` has only what is
@@ -324,8 +337,8 @@ FPGA's buffer holds. `tools/share_test.py` tests `/dev/share` and `/dev/random` 
 board, `tests/share/run.py` the code under them on the PC, and `tools/listen_test.py`, in
 Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
 cores on the PC, with a card and an FPGA that fail when asked, and `tests/play/run.py` what it
-does for a game and its saves, against a TinyNES that takes and sends them as the real one does. `tests/nes/run.py`
-tests how `nes` reads its settings, and `tests/ssh/login.py` tests when the tools may type at a login over Wi-Fi, `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
+does for a game and its saves, against a TinyNES or a TinyGBC that takes and sends them as the real ones do. `tests/nes/run.py` and `tests/gbc/run.py`
+test how `nes` and `gbc` read their settings, and `tests/ssh/login.py` tests when the tools may type at a login over Wi-Fi, `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
 the board's server.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are

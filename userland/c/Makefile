@@ -9,7 +9,7 @@
 
 include common.mk
 
-PROGRAMS   := fbtest nes play
+PROGRAMS   := fbtest gbc nes play
 CFLAGS     += -Wall -Wextra -Werror
 
 .PHONY: all

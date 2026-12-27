@@ -33,7 +33,7 @@ int list_lines(const tab_t *tab)
 // Where the game's battery save or save state is; false if it has none.
 bool list_saved(const void *of, int kind, char *path, size_t size)
 {
-    static const char *const kept[] = {"media/saves/%s/%.*s.sav", "media/states/%s/%.*s.state"}; // userland/c/nes.c
+    static const char *const kept[] = {"media/saves/%s/%.*s.sav", "media/states/%s/%.*s.state"}; // userland/c/game.h
     const retro_file_t *file = of;
     const char *end = strrchr(file->name, '.');
     int length = end ? end - file->name : strlen(file->name);

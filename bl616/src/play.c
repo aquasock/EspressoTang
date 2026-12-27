@@ -35,28 +35,25 @@ static head_t s_program;
 static uint32_t s_game_size, s_game_crc;
 static bool s_resume;
 
-// From the card, for the player, until it has them.
-static kept_t s_give[KEPT];
+// In the order of KEPT_: what the card has, for the player.
+static const unsigned s_file_of[KEPT] = { FILE_BATTERY, FILE_STATE, FILE_CLOCK };
+static uint32_t s_give_size[KEPT], s_give_crc[KEPT];
 static kept_t s_kept[KEPT];
 
-// How the player's own defaults read, its HostSettings: which button of the pad
-// is which of the NES's for both pads, the picture's shape and palette, the
-// volume, and whether it is mute.
-static const uint8_t s_defaults[20] = {
-    0, 1, 6, 7, 2, 3, 4, 5, 0, 1, 6, 7, 2, 3, 4, 5, 0, 0, 100, 0,
-};
-static uint8_t s_settings[sizeof(s_defaults)];
+// As the player keeps them, its HostSettings. This only hands them on.
+static uint8_t s_settings[64];
+static uint32_t s_settings_size;
 
 bool play_settings(const char *hex)
 {
-    if (!hex) {
-        memcpy(s_settings, s_defaults, sizeof(s_settings));
+    s_settings_size = 0;
+    if (!hex)
         return true;
-    }
-    if (strlen(hex) != 2 * sizeof(s_settings) || strspn(hex, "0123456789abcdef") != 2 * sizeof(s_settings))
+    const size_t digits = strlen(hex);
+    if (digits == 0 || digits % 2 || digits > 2 * sizeof(s_settings) || strspn(hex, "0123456789abcdef") != digits)
         return false;
-    for (unsigned i = 0; i < sizeof(s_settings); i++)
-        s_settings[i] = strtoul((char[]){ hex[2 * i], hex[2 * i + 1], 0 }, NULL, 16);
+    for (; s_settings_size < digits / 2; s_settings_size++)
+        s_settings[s_settings_size] = strtoul((char[]){ hex[2 * s_settings_size], hex[2 * s_settings_size + 1], 0 }, NULL, 16);
     return true;
 }
 
@@ -125,9 +122,15 @@ static bool program_open(source_t *s, uint8_t *part, head_t *head)
     return file_head(&s->at, part, PROGRAM_MAGIC, head);
 }
 
+static void file_open(source_t *s, unsigned file, uint8_t *part)
+{
+    *s = (source_t){ .at = { .file = file }, .part = part, .to = part };
+}
+
 static void game_open(source_t *s, uint8_t *part)
 {
-    *s = (source_t){ .at = { .file = FILE_GAME }, .part = part, .to = part, .head = GAME_HEAD };
+    file_open(s, FILE_GAME, part);
+    s->head = GAME_HEAD;
     put(s->first, GAME_MAGIC);
     put(s->first + 4, s_game_size);
 }
@@ -146,21 +149,6 @@ static bool sum(source_t *s, uint32_t size, uint32_t *crc)
             core_wait(0);
     }
     return true;
-}
-
-static const char *give_load(kept_t *give, unsigned file, uint8_t *part, uint32_t size)
-{
-    drop(give);
-    if (size == 0)
-        return NULL;
-    if (size > PLAY_SAVE_MOST || !(give->data = play_memory(size)))
-        return "the save on the card is too large";
-    source_t s = { .at = { .file = file }, .part = part, .to = part };
-    if (!source_take(&s, give->data, size))
-        return "the save cannot be read";
-    give->size = size;
-    give->crc = crc32_update(0, give->data, size);
-    return NULL;
 }
 
 const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume)
@@ -182,8 +170,15 @@ const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume)
     if (!sum(&s, GAME_HEAD + game_size, &s_game_crc))
         return "the game cannot be read";
     play_forget();
-    const char *wrong = give_load(&s_give[KEPT_BATTERY], FILE_BATTERY, part, sizes[FILE_BATTERY]);
-    return wrong ? wrong : give_load(&s_give[KEPT_STATE], FILE_STATE, part, sizes[FILE_STATE]);
+    for (unsigned i = 0; i < KEPT; i++) {
+        s_give_size[i] = sizes[s_file_of[i]];
+        if (s_give_size[i] > PLAY_SAVE_MOST)
+            return "the save on the card is too large";
+        file_open(&s, s_file_of[i], part);
+        if (!sum(&s, s_give_size[i], &s_give_crc[i]))
+            return "the save cannot be read";
+    }
+    return NULL;
 }
 
 // ---- What the player saves. It counts only when all of it is there.
@@ -194,6 +189,7 @@ static struct {
     uint32_t have;
     bool hex, failed;   // in lines of digits, or as it is
 } s_saving;
+static bool s_lost[KEPT]; // for want of memory; nothing newer has come
 
 static void saving_stop(void)
 {
@@ -208,13 +204,30 @@ static void saving_start(unsigned which, const char *counts)
     char *end;
     const uint32_t size = strtoul(counts, &end, 10), crc = strtoul(end, &end, 16);
     s_saving.which = which;
-    s_saving.hex = which == KEPT_BATTERY;
+    s_saving.hex = which != KEPT_STATE;
     s_saving.have = 0;
     s_saving.kept.size = size;
     s_saving.kept.crc = crc;
     // Without room its bytes still have to be let go by.
-    s_saving.failed = size == 0 || size > PLAY_SAVE_MOST || strstr(end, "BLANK") ||
-                      !(s_saving.kept.data = play_memory(size));
+    s_saving.failed = size == 0 || size > PLAY_SAVE_MOST || strstr(end, "BLANK");
+    if (s_saving.failed)
+        return;
+    s_saving.kept.data = play_memory(size);
+    if (!s_saving.kept.data) {
+        // The last one of its kind, which this one replaces, may be what has the room.
+        drop(&s_kept[which]);
+        s_saving.kept.data = play_memory(size);
+    }
+    if (!s_saving.kept.data && which != KEPT_STATE && s_kept[KEPT_STATE].data) {
+        drop(&s_kept[KEPT_STATE]);
+        s_lost[KEPT_STATE] = true;
+        s_saving.kept.data = play_memory(size);
+    }
+    s_lost[which] = !s_saving.kept.data;
+    if (!s_saving.kept.data) {
+        s_saving.failed = true;
+        play_say("there is no memory for a save");
+    }
 }
 
 static void saving_byte(uint8_t byte)
@@ -248,7 +261,7 @@ static void saving_line(const char *line)
         saving_byte(digit(line[0]) << 4 | digit(line[1]));
 }
 
-// ---- What TinyNES says: lines, and in link mode frames with lines in them.
+// ---- What the player says: lines, and in link mode frames with lines in them.
 
 static struct {
     char line[128];
@@ -275,6 +288,18 @@ static bool hear_line(uint8_t byte)
     return false;
 }
 
+// What s_heard.line goes on with, behind the player's name and `what`; NULL if it does not.
+static const char *said(const char *what)
+{
+    static const char *const names[] = { "TinyNES ", "TinyGBC " };
+    for (unsigned i = 0; i < 2; i++) {
+        const char *at = strstr(s_heard.line, names[i]);
+        if (at && !strncmp(at + strlen(names[i]), what, strlen(what)))
+            return at + strlen(names[i]) + strlen(what);
+    }
+    return NULL;
+}
+
 // The player's text, with what it saves in it.
 static bool hear_text(uint8_t byte)
 {
@@ -286,12 +311,14 @@ static bool hear_text(uint8_t byte)
     }
     if (!hear_line(byte))
         return false;
-    static const char battery[] = "TinyNES NVRAM SAVE ", state[] = "TinyNES STATE DATA ";
-    if (!strncmp(s_heard.line, battery, sizeof(battery) - 1))
-        saving_start(KEPT_BATTERY, s_heard.line + sizeof(battery) - 1);
-    else if (!strncmp(s_heard.line, state, sizeof(state) - 1))
-        saving_start(KEPT_STATE, s_heard.line + sizeof(state) - 1);
-    else if (s_saving.which != KEPT && !strncmp(s_heard.line, "TinyNES NVRAM DONE", 18))
+    const char *counts;
+    if ((counts = said("NVRAM SAVE ")))
+        saving_start(KEPT_BATTERY, counts);
+    else if ((counts = said("RTC SAVE ")))
+        saving_start(KEPT_CLOCK, counts);
+    else if ((counts = said("STATE DATA ")))
+        saving_start(KEPT_STATE, counts);
+    else if (s_saving.which != KEPT && (said("NVRAM DONE") || said("RTC DONE")))
         saving_end();
     else if (s_saving.which != KEPT)
         saving_line(s_heard.line);
@@ -345,9 +372,9 @@ static int hear(void)
 
 typedef enum { HEARD, TIMEOUT, SILENT } heard_t;
 
-// Until a line with `what`, or, if `other` is not NULL, with that. With `gone`,
-// until no frames have come for that long.
-static heard_t wait_line(const char *what, const char *other, uint32_t ms, uint32_t gone)
+// Until the player says one of these, up to a NULL. With `gone`, until no frames have
+// come for that long.
+static heard_t wait_line(const char *const *whats, uint32_t ms, uint32_t gone)
 {
     const uint32_t start = play_ms();
     s_heard.frame_ms = start;
@@ -355,11 +382,12 @@ static heard_t wait_line(const char *what, const char *other, uint32_t ms, uint3
         for (int byte; (byte = hear()) >= 0;) {
             if (!hear_byte(byte))
                 continue;
-            if (!strstr(s_heard.line, "TinyNES") && !strstr(s_heard.line, "BAD"))
+            if (!said("") && !strstr(s_heard.line, "BAD"))
                 continue;
             play_say(s_heard.line);
-            if (strstr(s_heard.line, what) || (other && strstr(s_heard.line, other)))
-                return HEARD;
+            for (const char *const *what = whats; *what; what++)
+                if (said(*what))
+                    return HEARD;
         }
         const uint32_t now = play_ms();
         if (ms && now - start > ms)
@@ -403,7 +431,7 @@ static const char *send(source_t *s, uint32_t address, uint32_t size, uint32_t c
     put(block + 20, crc32_update(0, block, 20));
     play_write(block, 24);
     if (reply(ANSWER_MS))
-        return "TinyNES does not take it";
+        return "the player's core does not take it";
     for (uint32_t left = size; left;) {
         const uint32_t n = left < BLOCK ? left : BLOCK;
         if (!source_take(s, block, n))
@@ -415,44 +443,34 @@ static const char *send(source_t *s, uint32_t address, uint32_t size, uint32_t c
             if (answer == 0)
                 break;
             if (answer != NAK || attempt == TRIES)
-                return "the link to TinyNES fails";
+                return "the link to the player's core fails";
         }
         left -= n;
     }
-    return reply(CHECK_MS) ? "TinyNES has not got it whole" : NULL;
+    return reply(CHECK_MS) ? "the player's core has not got it whole" : NULL;
 }
 
 // What the line in s_heard asks for, if it is there and as large.
-static const char *give(void)
+static const char *give(uint8_t *part)
 {
-    static const struct {
-        const char *what;
-        unsigned which;
-    } asked[] = { { "NVRAM WANT ", KEPT_BATTERY }, { "STATE WANT ", KEPT_STATE }, { "SETTINGS WANT ", KEPT } };
-    for (unsigned i = 0; i < 3; i++) {
-        const char *at = strstr(s_heard.line, asked[i].what);
+    static const char *const asked[KEPT + 1] = { "NVRAM WANT ", "STATE WANT ", "RTC WANT ", "SETTINGS WANT " };
+    for (unsigned i = 0; i <= KEPT; i++) {
+        const char *at = said(asked[i]);
         if (!at)
             continue;
-        const unsigned which = asked[i].which;
         char *end;
-        const uint32_t address = strtoul(at + strlen(asked[i].what), &end, 16), room = strtoul(end, NULL, 16);
-        source_t s = { .part = s_settings, .have = sizeof(s_settings) };
-        uint32_t crc = crc32_update(0, s_settings, sizeof(s_settings));
-        if (which < KEPT) {
-            s.part = s_give[which].data;
-            s.have = s_give[which].size;
-            crc = s_give[which].crc;
-        }
-        if (s.have == 0)
+        const uint32_t address = strtoul(at, &end, 16), room = strtoul(end, NULL, 16);
+        const uint32_t size = i < KEPT ? s_give_size[i] : s_settings_size;
+        if (size == 0)
             return NULL;
-        if (s.have != room) {
+        if (size != room) {
             // It would begin without its save, and end with another in its place.
-            return which == KEPT_BATTERY ? "the save on the card is not this game's" : NULL;
+            return i == KEPT_BATTERY ? "the save on the card is not this game's" : NULL;
         }
-        const char *wrong = send(&s, address, room, crc);
-        if (which < KEPT)
-            drop(&s_give[which]);
-        return wrong;
+        source_t s = { .part = s_settings, .have = s_settings_size };
+        if (i < KEPT)
+            file_open(&s, s_file_of[i], part);
+        return send(&s, address, size, i < KEPT ? s_give_crc[i] : crc32_update(0, s_settings, size));
     }
     return NULL;
 }
@@ -463,23 +481,27 @@ static const char *give(void)
 static bool resume(void)
 {
     static const uint8_t held[] = { 0xaa, 0, 5, 0x09, 0x18, 0, 0, 0 }, none[] = { 0xaa, 0, 5, 0x09, 0, 0, 0, 0 };
+    static const char *const answer[] = { "NES STATE LOAD ", "GB STATE LOAD ", NULL };
     const uint32_t start = play_ms();
     bool answered = false;
     while (!answered && play_ms() - start < RESUME_MS) {
         play_write(held, sizeof(held));
-        answered = wait_line("NES STATE LOAD ", NULL, PRESS_MS, 0) == HEARD;
+        answered = wait_line(answer, PRESS_MS, 0) == HEARD;
     }
     play_write(none, sizeof(none));
     return answered && strstr(s_heard.line, "LOAD OK");
 }
 
+static const char *const s_loader[] = { "LOAD", NULL }; // the boot ROM, waiting for a program
+
 static const char *start(uint8_t *part, bool *gone)
 {
-    static const char want[] = "TinyNES WANT ";
+    static const char *const asks[] = { "WANT ", "SETTINGS WANT ", "LOAD", NULL };
+    static const char *const goes[] = { "NVRAM WANT ", "STATE WANT ", "RTC WANT ", "SETTINGS WANT ", "LINK", "LOAD", NULL };
     source_t s;
     head_t head;
-    if (wait_line("TinyNES LOAD", NULL, START_MS, 0) != HEARD)
-        return "TinyNES has not started";
+    if (wait_line(s_loader, START_MS, 0) != HEARD)
+        return "the player's core has not started";
     if (!card_take())
         return "the card does not answer";
     if (!program_open(&s, part, &head))
@@ -487,32 +509,39 @@ static const char *start(uint8_t *part, bool *gone)
     const char *wrong = send(&s, s_program.about, s_program.size, s_program.crc);
     if (wrong)
         return wrong;
-    if (wait_line(want, "TinyNES LOAD", ASK_MS, 0) != HEARD || !strstr(s_heard.line, want))
-        return "the player has not asked for a game";
-    const char *numbers = strstr(s_heard.line, want) + sizeof(want) - 1;
+    // TinyGBC's wants its settings before the game.
+    for (;;) {
+        if (wait_line(asks, ASK_MS, 0) != HEARD || said("LOAD"))
+            return "the player has not asked for a game";
+        if (said("WANT "))
+            break;
+        wrong = give(part);
+        if (wrong)
+            return wrong;
+    }
     char *room;
-    const uint32_t address = strtoul(numbers, &room, 16);
+    const uint32_t address = strtoul(said("WANT "), &room, 16);
     if (strtoul(room, NULL, 16) < GAME_HEAD + s_game_size)
         return "the game is too large for the player";
     game_open(&s, part);
     wrong = send(&s, address, GAME_HEAD + s_game_size, s_game_crc);
-    // After RECONFIG, EspressoOS needs the card.
-    card_give();
     if (wrong)
         return wrong;
     // It asks for what there may be, and goes on after a second without it.
     for (;;) {
-        if (wait_line(" WANT ", "TinyNES L", LINK_MS, 0) != HEARD || strstr(s_heard.line, "TinyNES LOAD"))
+        if (wait_line(goes, LINK_MS, 0) != HEARD || said("LOAD"))
             return "the player does not take the game";
-        if (strstr(s_heard.line, "TinyNES LINK"))
+        if (said("LINK"))
             break;
-        wrong = give();
+        wrong = give(part);
         if (wrong)
             return wrong;
     }
+    // After RECONFIG, EspressoOS needs the card.
+    card_give();
     const bool resumed = !s_resume || resume();
     // The player ends in its boot ROM.
-    *gone = wait_line("TinyNES LOAD", NULL, 0, GONE_MS) == SILENT;
+    *gone = wait_line(s_loader, 0, GONE_MS) == SILENT;
     return resumed ? NULL : "the save state could not be resumed";
 }
 
@@ -523,10 +552,13 @@ const char *play_run(uint8_t *part, bool *flash)
     s_playing = true;
     play_uart(true);
     saving_stop();
+    memset(s_lost, 0, sizeof(s_lost));
     const char *wrong = start(part, &gone);
     saving_stop();
-    for (unsigned i = 0; i < KEPT; i++)
-        drop(&s_give[i]);
+    if (!wrong && (s_lost[KEPT_BATTERY] || s_lost[KEPT_CLOCK]))
+        wrong = "there was no memory for the battery save";
+    else if (!wrong && s_lost[KEPT_STATE])
+        wrong = "there was no memory for the save state";
     card_give();
     play_uart(false);
     s_playing = false;
