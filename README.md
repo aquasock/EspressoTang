@@ -244,7 +244,9 @@ again; the favourites, what was played last and the saves stay.
 the core, gives it the player and the game, and has the FPGA load its flash again when the
 game is left with HOME and - held together, or if anything fails; RECONFIG works too. The
 launcher is then started again if the game was chosen there: what is in `/etc/next`, a line
-for the program and one for each argument, runs once before the shell. `bt core` says how the
+for the program and one for each argument, runs once before the shell. From the
+launcher to the game and back the screen is black, not the console, unless something fails; so it is at
+the start with "Autostart", for 15 seconds at most. `bt core` says how the
 last game ended. It needs the wired pad, and the board started on a wall supply. The sound comes over
 HDMI, from a Pmod I2S2 in PMOD0, the socket nearer the USB-A ports, and from a speaker on the lower two
 contacts of the battery and speaker connector; the upper two are the battery's.

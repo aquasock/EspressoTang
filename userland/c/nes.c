@@ -34,10 +34,19 @@ enum { BATTERY, STATE, KINDS };
 // The launcher gives itself here, to be started again after the game.
 static const char *launcher;
 
+// The screen is black on the way from the launcher to the game and back. The console
+// has it again once somebody has closed it.
+static void show_text(void)
+{
+    if (launcher)
+        close(open("/dev/fb", O_RDWR));
+}
+
 static void hold(void)
 {
     if (!launcher)
         return;
+    show_text();
     // It takes the screen back, with this on it.
     fprintf(stderr, "Press a button on the pad, or wait 8 seconds.\n");
     const unsigned until = uptime_ms() + 8000;
@@ -206,8 +215,8 @@ static bool saves(bool quiet)
     if (!any && !quiet && ended_well)
         printf("nes: nothing new was saved\n");
     fflush(stdout);
-    if (!quiet && (!good || !ended_well))
-        hold();
+    if (!good || !ended_well)
+        quiet ? show_text() : hold();
     return good;
 }
 

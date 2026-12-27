@@ -6,7 +6,7 @@ use crate::fs::{exec, fat32::Fat32, procfs::ProcFs, ramfs::RamFs};
 use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::{self, FileSystem, OpenFlags};
-use crate::{i2c, net, sd, share, starts, tty};
+use crate::{i2c, net, screen, sd, share, starts, tty};
 use crate::arch::timer::uptime_ms;
 
 include!(concat!(env!("OUT_DIR"), "/programs.rs"));
@@ -81,6 +81,8 @@ fn set_up_home(card: bool) {
 /// for each argument. A program that has the FPGA given to another core leaves it.
 const NEXT: &str = "/etc/next";
 const NEXT_MOST: usize = 1024;
+/// As the last line in it, it is what the user waits for.
+const LAUNCHER: &str = "/bin/launcher";
 
 /// It is gone before it is used, so that it cannot stop every start.
 fn take_next() -> Option<String> {
@@ -173,13 +175,19 @@ pub fn run(_: usize) {
         starts::record();
     }
     let mut server = Server::default();
+    // The screen is black so far, and stays so on the way to the launcher.
     if let Some(text) = take_next() {
-        run_first(&text.lines().collect::<Vec<_>>(), &mut server);
+        let argv: Vec<_> = text.lines().collect();
+        if argv.last() != Some(&LAUNCHER) {
+            screen::show_console();
+        }
+        run_first(&argv, &mut server);
     } else if card && launcher_wanted() {
         // tools/one_wire.py looks for this, and presses Ctrl-C.
         println!("init: the launcher first; Ctrl-C or its Quit for the shell");
-        run_first(&["/bin/launcher"], &mut server);
+        run_first(&[LAUNCHER], &mut server);
     }
+    screen::show_console();
     loop {
         // With no environment, it reads /etc/profile.
         let shell = exec::prepare("/bin/sh", &["sh"], &[])

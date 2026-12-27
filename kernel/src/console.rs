@@ -25,11 +25,15 @@ pub fn put_all(bytes: &[u8]) {
     bytes.iter().for_each(|&b| put(b));
 }
 
-/// Before the kernel stops: leave the UART plain, wait until the last byte has left the pin, and
-/// have the screen show it all.
-pub fn finish() {
+/// Leave the UART plain, and wait until the last byte has left the pin.
+pub fn finish_uart() {
     link::close();
     while unsafe { STATUS.read_volatile() } & TX_IDLE == 0 {}
+}
+
+/// Before the kernel stops: that, and have the screen show it all.
+pub fn finish() {
+    finish_uart();
     screen::show_last();
 }
 

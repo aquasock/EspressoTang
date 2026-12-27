@@ -8,7 +8,7 @@
 
 use portable_atomic::{AtomicBool, Ordering::Relaxed};
 
-use super::{draw, enable, pending, BASE, PAGES};
+use super::{draw, enable, pending, show_black, show_console, BASE, PAGES};
 use crate::arch::{self, interrupts::critical_section};
 use crate::prelude::*;
 use crate::scheduler;
@@ -21,6 +21,9 @@ const PAGE: u32 = 0x4601;
 /// Show that page from the next frame on. Returns the address of the other one
 /// once it is not shown any more; it has what was drawn in it before.
 const SHOW: u32 = 0x4602;
+/// Leave the screen black when this is closed, not to the console: another program
+/// follows. The console has it once that has opened and closed this, or after a while.
+const LEAVE_BLACK: u32 = 0x4603;
 
 /// A frame is 17 ms. With the picture off nothing is ever taken.
 const TAKEN_MS: u64 = 100;
@@ -65,7 +68,9 @@ fn settle() -> KResult<()> {
 pub struct ScreenNode;
 
 /// Whoever has it has the screen.
-struct Screen;
+struct Screen {
+    leave_black: AtomicBool,
+}
 
 impl Inode for ScreenNode {
     fn kind(&self) -> InodeKind {
@@ -80,7 +85,7 @@ impl Inode for ScreenNode {
         if critical_section(|| TAKEN.swap(true, Relaxed)) {
             return Err(KError::Busy);
         }
-        Ok(Some(unsize!(Arc::new(Screen) => dyn Inode)))
+        Ok(Some(unsize!(Arc::new(Screen { leave_black: AtomicBool::new(false) }) => dyn Inode)))
     }
 
     fn read_at(&self, _off: u64, _buf: &mut [u8]) -> KResult<usize> {
@@ -117,6 +122,7 @@ impl Inode for Screen {
         match cmd {
             SIZE => return Ok(draw::WIDTH << 16 | draw::HEIGHT),
             PAGE => settle()?,
+            LEAVE_BLACK => self.leave_black.store(true, Relaxed),
             SHOW => {
                 settle()?;
                 arch::write_back_cache();
@@ -132,6 +138,11 @@ impl Inode for Screen {
 
 impl Drop for Screen {
     fn drop(&mut self) {
+        if self.leave_black.load(Relaxed) {
+            show_black();
+        } else {
+            show_console();
+        }
         critical_section(|| {
             SPOILT.store(true, Relaxed);
             TAKEN.store(false, Relaxed);

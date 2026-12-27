@@ -5,6 +5,10 @@
 //! Writing only changes the terminal's grid. A task draws what differs into the
 //! page that is not shown and has the FPGA change pages between frames. While a
 //! program has the screen (fb.rs) that task leaves it alone.
+//!
+//! A start shows black until init knows whether the launcher comes first, and then
+//! until that has the screen, so that no text is seen on the way to it. The launcher
+//! has the same on the way to a game.
 
 mod arrows;
 mod boxes;
@@ -15,7 +19,7 @@ mod term;
 
 use core::cell::UnsafeCell;
 
-use portable_atomic::{AtomicBool, Ordering::Relaxed};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use crate::arch::{self, interrupts};
 use crate::scheduler;
@@ -35,6 +39,8 @@ const PENDING: u32 = 1 << 1;
 /// In the 16 MiB the heap leaves (link.ld).
 const PAGES: [usize; 2] = [0x7f00_0000, 0x7f40_0000];
 const PERIOD_MS: u64 = 20;
+/// What should have taken the screen by then has not: show why.
+const BLACK_MS: u32 = 15_000;
 
 struct Bare<T>(UnsafeCell<T>);
 unsafe impl<T> Sync for Bare<T> {}
@@ -43,6 +49,10 @@ unsafe impl<T> Sync for Bare<T> {}
 static TERM: Bare<Term> = Bare(UnsafeCell::new(Term::new()));
 /// A fault in `write` reports without coming back to it.
 static WRITING: AtomicBool = AtomicBool::new(false);
+
+/// Until `show_console`, or a program has had the screen.
+static BLACK: AtomicBool = AtomicBool::new(true);
+static BLACK_SINCE_MS: AtomicU32 = AtomicU32::new(0);
 
 struct Display {
     /// What each page has; nothing is known of one that is not `known`.
@@ -130,7 +140,10 @@ fn enable() {
 fn run(_: usize) {
     let display = unsafe { &mut *DISPLAY.0.get() };
     loop {
-        if !pending() {
+        if now_ms().wrapping_sub(BLACK_SINCE_MS.load(Relaxed)) > BLACK_MS {
+            show_console();
+        }
+        if !BLACK.load(Relaxed) && !pending() {
             fb::unless_taken(|as_left| {
                 if !as_left {
                     display.forget();
@@ -145,7 +158,28 @@ fn run(_: usize) {
     }
 }
 
+pub fn is_black() -> bool {
+    BLACK.load(Relaxed)
+}
+
+/// The console may be seen from now on.
+pub fn show_console() {
+    BLACK.store(false, Relaxed);
+}
+
+fn now_ms() -> u32 {
+    arch::millis_since(0) as u32
+}
+
+fn show_black() {
+    BLACK_SINCE_MS.store(now_ms(), Relaxed);
+    BLACK.store(true, Relaxed);
+    unsafe { CTRL.write_volatile(0) };
+}
+
 pub fn start() {
+    // The picture is on after another kernel.
+    show_black();
     scheduler::spawn("screen", run, 0, 0, scheduler::PRIO_DEFAULT).expect("screen");
 }
 

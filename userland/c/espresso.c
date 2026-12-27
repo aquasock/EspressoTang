@@ -340,7 +340,7 @@ void *_sbrk(ptrdiff_t more)
 void sleep_ms(unsigned ms) { call(SLEEP, ms, 0, 0, 0); }
 unsigned uptime_ms(void) { return call(UPTIME, 0, 0, 0, 0); }
 
-enum { SCREEN_SIZE = 0x4600, SCREEN_PAGE = 0x4601, SCREEN_SHOW = 0x4602 };
+enum { SCREEN_SIZE = 0x4600, SCREEN_PAGE = 0x4601, SCREEN_SHOW = 0x4602, SCREEN_LEAVE_BLACK = 0x4603 };
 
 bool screen_open(struct screen *s)
 {
@@ -374,6 +374,12 @@ void screen_close(struct screen *s)
     close(s->fd);
     s->fd = -1;
     s->page = NULL;
+}
+
+void screen_leave_black(struct screen *s)
+{
+    call(IOCTL, s->fd, SCREEN_LEAVE_BLACK, 0, 0);
+    screen_close(s);
 }
 
 // A line for each pad, "off" or "buttons hat lx ly rx ry": kernel/src/input/mod.rs.

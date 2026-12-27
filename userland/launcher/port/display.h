@@ -144,6 +144,11 @@ void rg_display_lend(void)
     lcd_deinit();
 }
 
+void rg_display_lend_black(void)
+{
+    screen_leave_black(&lcd);
+}
+
 void rg_display_take_back(void)
 {
     lcd_init();

@@ -111,16 +111,17 @@ index d1b6eac..2cfb955 100644
          load_border_file(config.border_file);
      RG_LOGI("Display ready.\n");
 diff --git a/components/retro-go/rg_display.h b/components/retro-go/rg_display.h
-index b17a2f7..670a808 100644
+index b17a2f7..abe285a 100644
 --- a/components/retro-go/rg_display.h
 +++ b/components/retro-go/rg_display.h
-@@ -105,6 +105,11 @@ void rg_display_write_rect(int left, int top, int width, int height, int stride,
+@@ -105,6 +105,12 @@ void rg_display_write_rect(int left, int top, int width, int height, int stride,
  void rg_display_clear_rect(int left, int top, int width, int height, uint16_t color_le);
  void rg_display_clear_except(int left, int top, int width, int height, uint16_t color_le);
  void rg_display_clear(uint16_t color_le);
 +#ifdef RG_TARGET_ESPRESSO
 +void rg_display_flush(void);     // Show what was drawn since the last time
 +void rg_display_lend(void);      // Let another program have the screen
++void rg_display_lend_black(void); // The same, but the console is not seen meanwhile
 +void rg_display_take_back(void);
 +#endif
  bool rg_display_sync(bool block);
@@ -498,7 +499,7 @@ index 79c534c..e54457e 100644
  #define RG_BASE_PATH_THEMES RG_BASE_PATH "/themes"
  #define RG_BASE_PATH_BORDERS RG_BASE_PATH "/borders"
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
-index 9f077a6..6ca3f3d 100644
+index 9f077a6..d14ef09 100644
 --- a/components/retro-go/rg_system.c
 +++ b/components/retro-go/rg_system.c
 @@ -19,6 +19,12 @@
@@ -650,7 +651,7 @@ index 9f077a6..6ca3f3d 100644
  #else
      exit(1);
  #endif
-@@ -922,6 +962,47 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
+@@ -922,6 +962,51 @@ void rg_system_switch_app(const char *partition, const char *name, const char *a
      RG_PANIC("Failed to switch app!");
  }
  
@@ -679,7 +680,11 @@ index 9f077a6..6ca3f3d 100644
 +    rg_settings_commit();
 +    rg_storage_commit();
 +    rg_input_deinit();
-+    rg_display_lend();
++    // Nes closes the screen to show what it says
++    if (strcmp(name, "nes") == 0)
++        rg_display_lend_black();
++    else
++        rg_display_lend();
 +    // One that ends the system has this started again after it
 +    setenv("LAUNCHER", "/bin/launcher", 1);
 +    if (find_program(name, path))
@@ -698,7 +703,7 @@ index 9f077a6..6ca3f3d 100644
  bool rg_system_have_app(const char *app)
  {
  #if defined(ESP_PLATFORM)
-@@ -930,6 +1011,9 @@ bool rg_system_have_app(const char *app)
+@@ -930,6 +1015,9 @@ bool rg_system_have_app(const char *app)
      char exe[strlen(app) + 5];
      sprintf(exe, "%s.exe", app);
      return rg_storage_stat(app).is_file || rg_storage_stat(exe).is_file;
@@ -708,7 +713,7 @@ index 9f077a6..6ca3f3d 100644
  #else
      return true;
  #endif
-@@ -979,6 +1063,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
+@@ -979,6 +1067,9 @@ void rg_system_vlog(int level, const char *context, const char *format, va_list
  
      if (level <= app.logLevel)
      {

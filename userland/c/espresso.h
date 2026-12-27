@@ -37,6 +37,9 @@ bool screen_open(struct screen *);
 // still has the picture before that, to draw in.
 bool screen_show(struct screen *);
 void screen_close(struct screen *);
+// The same, but the console is not seen until the next program has closed it, or
+// for 15 seconds.
+void screen_leave_black(struct screen *);
 
 enum {
     PAD_B = 1 << 0, PAD_A = 1 << 1, PAD_Y = 1 << 2, PAD_X = 1 << 3,

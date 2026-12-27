@@ -19,7 +19,7 @@ use crate::prelude::*;
 use crate::scheduler::{self, process, PRIO_DEFAULT};
 use crate::vfs::devfs::Device;
 use crate::vfs::{self, OpenFlags};
-use crate::{console, link, restart};
+use crate::{console, link, restart, screen};
 
 const HEAD: usize = 512;
 const CORE: [u8; 4] = *b"ETC1";
@@ -94,7 +94,11 @@ fn go(_: usize) {
     }
     println!("\nthe FPGA gets another core; RECONFIG brings this system back");
     link::command_last("core go");
-    console::finish();
+    console::finish_uart();
+    // On the way from the launcher to a game nobody is to see it, unless it fails.
+    if !screen::is_black() {
+        screen::show_last();
+    }
     // This core ends here, or the BL616 says why not.
     let wait = |ms| {
         let start = arch::mtime();
