@@ -211,6 +211,11 @@ A program can have the screen instead of the console by opening `/dev/fb`, one a
 directly. The console gets the screen back when the program ends, however it ends, with
 what was said meanwhile. `fbtest` shows a test picture until HOME or Ctrl-C.
 
+`play FILE.wav` plays a WAV file of 16 or 24 bits over HDMI, as loud as Settings, Audio in the launcher
+has it, or `-v PERCENT`; `play -t HZ` a tone. A program writes pairs of 16-bit samples to `/dev/dsp`,
+one program at a time, and sets the rate and volume by ioctl: `userland/c/espresso.h` has it for C.
+The board's speaker and a Pmod I2S2 play only in NES games so far.
+
 Programs in C are in `userland/c`, a file each, and get newlib from the RISC-V GCC in
 the Tang-Build checkout beside this one; `espresso.h` has the screen, the gamepads and the
 clock, and directories and starting other programs are as on Unix. What they are linked with is under GPL-2.0-or-later or freer, so that a program
@@ -286,6 +291,8 @@ These use the USB console. With `BOARD=ADDRESS` in front, `shell_test`, `card_te
 board in about a minute. `tools/sd_test.py` tests the SD card driver, with the test
 files on the card; it writes only to free sectors and puts them back.
 `tools/fb_test.py` tests `/dev/fb` and the C library, and `tools/launcher_test.py` the launcher.
+`tools/sound_test.py` tests the sound by recording it from an HDMI capture device on the PC, and
+`tests/sound/run.sh` the conversion of sample rates on the PC.
 `tools/card_test.py` tests `/sd` from the shell, and leaves files on the card for a PC
 to check. `tests/fat32/run.py` tests the FAT32 code on the PC against Linux and
 `fsck.fat`, with power cuts in the middle of writes. `tools/i2c_test.py` tests the

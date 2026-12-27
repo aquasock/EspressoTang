@@ -6,7 +6,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use super::{mtime, sync::Mutex, MTIME_HZ, PLMT};
 
 pub const TICK_HZ: u32 = 100;
-/// How often the UART is looked at: what the BL616 sends waits for that.
+/// How often the UART is looked at: what the BL616 sends waits for that. And how
+/// often the sound unit is filled.
 const POLL_HZ: u32 = 1000;
 const PERIOD: u64 = MTIME_HZ / POLL_HZ as u64;
 const POLLS_PER_TICK: usize = (POLL_HZ / TICK_HZ) as usize;
@@ -74,6 +75,7 @@ pub(super) fn interrupt() {
     if passed != 0 {
         crate::scheduler::tick(passed as u32);
     }
+    crate::sound::poll();
     crate::i2c::poll();
     crate::tty::poll();
 }

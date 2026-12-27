@@ -31,6 +31,7 @@ mod sd;
 mod selftest;
 mod share;
 mod soak;
+mod sound;
 mod starts;
 mod syscall;
 mod tty;
@@ -55,6 +56,7 @@ extern "C" fn kernel_main() -> ! {
     net::start();
     i2c::start();
     led::start();
+    sound::start();
     scheduler::spawn("init", init::run, 0, 0, scheduler::PRIO_DEFAULT).expect("init");
     scheduler::run()
 }

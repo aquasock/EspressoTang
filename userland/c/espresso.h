@@ -41,6 +41,20 @@ void screen_close(struct screen *);
 // for 15 seconds.
 void screen_leave_black(struct screen *);
 
+// Sound over HDMI, for one program at a time: a file to write pairs of 16-bit
+// samples to, left first, which waits when a third of a second is ahead. Silent at
+// once when it is closed. -1 with errno set, EBUSY if another program has it.
+int sound_open(void);
+// Samples a second, 48000 unless told; any from 4000 to the sound unit's own, which
+// is played as it is, where others are converted.
+#define SOUND_OWN_RATE 48828
+bool sound_rate(int sound, unsigned rate);
+bool sound_volume(int sound, unsigned percent);
+// Wait until all that was written is played.
+bool sound_finish(int sound);
+// How often it ran out while playing.
+unsigned sound_gaps(int sound);
+
 enum {
     PAD_B = 1 << 0, PAD_A = 1 << 1, PAD_Y = 1 << 2, PAD_X = 1 << 3,
     PAD_L = 1 << 4, PAD_R = 1 << 5, PAD_ZL = 1 << 6, PAD_ZR = 1 << 7,
