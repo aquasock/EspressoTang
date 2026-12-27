@@ -127,10 +127,29 @@ index b17a2f7..670a808 100644
  void rg_display_force_redraw(void);
  void rg_display_submit(const rg_surface_t *update, uint32_t flags);
 diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
-index 1dec0e1..882d92c 100644
+index 1dec0e1..2359b52 100644
 --- a/components/retro-go/rg_gui.c
 +++ b/components/retro-go/rg_gui.c
-@@ -235,7 +235,11 @@ bool rg_gui_set_font(int index)
+@@ -116,9 +116,18 @@ void rg_gui_init(void)
+     gui.show_clock = rg_settings_get_boolean(NS_GLOBAL, SETTING_CLOCK, false);
+     if (!rg_gui_set_language_id(rg_settings_get_number(NS_GLOBAL, SETTING_LANGUAGE, RG_LANG_DEFAULT)))
+         rg_gui_set_language_id(0);
++#ifdef RG_TARGET_ESPRESSO
++    // One font and no themes, whatever is in the settings
++    if (!rg_gui_set_font(RG_FONT_DEFAULT))
++#else
+     if (!rg_gui_set_font(rg_settings_get_number(NS_GLOBAL, SETTING_FONTTYPE, RG_FONT_DEFAULT)))
++#endif
+         rg_gui_set_font(0);
++#ifdef RG_TARGET_ESPRESSO
++    rg_gui_set_theme(NULL);
++#else
+     rg_gui_set_theme(rg_settings_get_string(NS_GLOBAL, SETTING_THEME, NULL));
++#endif
+     gui.initialized = true;
+ }
+ 
+@@ -235,7 +244,11 @@ bool rg_gui_set_font(int index)
  
      gui.font = fonts[index];
      gui.font_index = index;
@@ -142,7 +161,7 @@ index 1dec0e1..882d92c 100644
  
      rg_settings_set_number(NS_GLOBAL, SETTING_FONTTYPE, index);
  
-@@ -379,7 +383,12 @@ rg_rect_t rg_gui_draw_text(int x_pos, int y_pos, int width, const char *text, //
+@@ -379,7 +392,12 @@ rg_rect_t rg_gui_draw_text(int x_pos, int y_pos, int width, const char *text, //
  {
      const rg_font_t *font = gui.font;
      int padding = (flags & RG_TEXT_NO_PADDING) ? 0 : 1;
@@ -155,7 +174,7 @@ index 1dec0e1..882d92c 100644
      int monospace = ((flags & RG_TEXT_MONOSPACE) || font->type == 0) ? font->width : 0;
      int line_height = font_height + padding * 2;
      int line_count = 0;
-@@ -455,8 +464,10 @@ rg_rect_t rg_gui_draw_text(int x_pos, int y_pos, int width, const char *text, //
+@@ -455,8 +473,10 @@ rg_rect_t rg_gui_draw_text(int x_pos, int y_pos, int width, const char *text, //
          {
              uint32_t bitmap[font_height];
              const char *prev_ptr = ptr;
@@ -168,24 +187,24 @@ index 1dec0e1..882d92c 100644
  
              if (draw_width - x_offset < width) // Do not truncate glyphs
              {
-@@ -552,7 +563,16 @@ void rg_gui_draw_image(int x_pos, int y_pos, int width, int height, bool resampl
+@@ -552,7 +572,16 @@ void rg_gui_draw_image(int x_pos, int y_pos, int width, int height, bool resampl
      }
  }
  
 +#ifdef RG_TARGET_ESPRESSO
-+void rg_gui_draw_icons(void)
+ void rg_gui_draw_icons(void)
 +{
 +    rg_gui_draw_icons_at(0, C_SILVER);
 +}
 +
 +void rg_gui_draw_icons_at(int top, rg_color_t clock)
 +#else
- void rg_gui_draw_icons(void)
++void rg_gui_draw_icons(void)
 +#endif
  {
      rg_battery_t battery = rg_input_read_battery();
      rg_network_t network = rg_network_get_info();
-@@ -561,6 +581,9 @@ void rg_gui_draw_icons(void)
+@@ -561,6 +590,9 @@ void rg_gui_draw_icons(void)
      int icon_height = RG_MAX(8, bar_height - 4);
      int icon_top = RG_MAX(0, (bar_height - icon_height - 1) / 2);
      int right = gui.margins.right;
@@ -195,7 +214,7 @@ index 1dec0e1..882d92c 100644
  
      if (battery.present)
      {
-@@ -614,7 +637,11 @@ void rg_gui_draw_icons(void)
+@@ -614,7 +646,11 @@ void rg_gui_draw_icons(void)
          struct tm *time = localtime(&time_sec);
  
          sprintf(buffer, "%02d:%02d", time->tm_hour, time->tm_min);
@@ -207,7 +226,7 @@ index 1dec0e1..882d92c 100644
      }
  }
  
-@@ -687,7 +714,8 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
+@@ -687,7 +723,8 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
  
      int box_x, box_y;
      int box_width = box_padding * 2;
@@ -217,7 +236,7 @@ index 1dec0e1..882d92c 100644
      int inner_width = TEXT_RECT(title, 0).width;
      int col1_width = -1;
      int col2_width = -1;
-@@ -739,8 +767,9 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
+@@ -739,8 +776,9 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options,
      {
          int width = inner_width + row_padding_x * 2;
          rg_gui_draw_text(x, y, width, title, gui.style.box_header, gui.style.box_background, RG_TEXT_ALIGN_CENTER);
@@ -229,7 +248,7 @@ index 1dec0e1..882d92c 100644
      }
  
      int list_top_i = 0;
-@@ -861,6 +890,28 @@ rg_rect_t rg_gui_draw_message(const char *format, ...) // const rg_rect_t *rect,
+@@ -861,6 +899,28 @@ rg_rect_t rg_gui_draw_message(const char *format, ...) // const rg_rect_t *rect,
      return rg_gui_draw_dialog(NULL, options, 1, 0);
  }
  
@@ -258,7 +277,7 @@ index 1dec0e1..882d92c 100644
  intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const, int selected_index)
  {
      rg_gui_option_t *options = (rg_gui_option_t *)options_const;
-@@ -907,6 +958,10 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -907,6 +967,10 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
      bool redraw = false;
      int sel = RG_MIN(RG_MAX(0, selected_index), options_count - 1);
      int sel_old = -1;
@@ -269,7 +288,7 @@ index 1dec0e1..882d92c 100644
  
      rg_gui_draw_status_bars();
      rg_gui_draw_dialog(title, options, options_count, sel);
-@@ -931,7 +986,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -931,7 +995,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
              else if (joystick & RG_KEY_DOWN) {
                  if (++sel > options_count - 1) sel = 0;
              }
@@ -281,7 +300,7 @@ index 1dec0e1..882d92c 100644
                  event = RG_DIALOG_CANCEL;
              }
              else if (joystick & RG_KEY_LEFT && callback) {
-@@ -991,6 +1050,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -991,6 +1059,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
              {
                  rg_display_force_redraw();
                  rg_gui_draw_status_bars();
@@ -291,7 +310,7 @@ index 1dec0e1..882d92c 100644
              }
              redraw = true;
          }
-@@ -1005,6 +1067,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -1005,6 +1076,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
          rg_system_tick(0);
      }
  
@@ -301,7 +320,7 @@ index 1dec0e1..882d92c 100644
      rg_input_wait_for_key(joystick, false, 1000);
      rg_display_force_redraw();
      // free(shadow_options);
-@@ -1623,9 +1688,16 @@ static rg_gui_event_t led_indicator_cb(rg_gui_option_t *option, rg_gui_event_t e
+@@ -1623,9 +1697,16 @@ static rg_gui_event_t led_indicator_cb(rg_gui_option_t *option, rg_gui_event_t e
      return RG_DIALOG_VOID;
  }
  
@@ -318,7 +337,7 @@ index 1dec0e1..882d92c 100644
      {
          gui.show_clock = !gui.show_clock;
          rg_settings_set_boolean(NS_GLOBAL, SETTING_CLOCK, gui.show_clock);
-@@ -1635,7 +1707,10 @@ static rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t even
+@@ -1635,7 +1716,10 @@ static rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t even
      return RG_DIALOG_VOID;
  }
  
@@ -330,7 +349,7 @@ index 1dec0e1..882d92c 100644
  {
      const char utc_offsets[][10] = {"UTC-12:00", "UTC-11:00", "UTC-10:00", "UTC-09:00", "UTC-09:30", "UTC-08:00",
                                      "UTC-07:00", "UTC-06:00", "UTC-05:00", "UTC-04:00", "UTC-03:30", "UTC-03:00",
-@@ -1707,7 +1782,10 @@ static rg_gui_event_t theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
+@@ -1707,7 +1791,10 @@ static rg_gui_event_t theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
      return RG_DIALOG_VOID;
  }
  
@@ -342,27 +361,16 @@ index 1dec0e1..882d92c 100644
  {
      int language_id = rg_localization_get_language_id();
  
-@@ -2018,16 +2096,20 @@ void rg_gui_options_menu(void)
-         #if RG_SCREEN_BACKLIGHT
-         {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
-         #endif
-+        #ifndef RG_TARGET_ESPRESSO // The launcher has no sound there
-         {0, _("Volume"),        "-", RG_DIALOG_FLAG_NORMAL, &volume_update_cb},
-         {0, _("Audio out"),     "-", RG_DIALOG_FLAG_NORMAL, &audio_update_cb},
+@@ -2077,7 +2164,9 @@ void rg_gui_about_menu(void)
+         {0, _("Target"), (char *)RG_TARGET_NAME, RG_DIALOG_FLAG_NORMAL, NULL},
+         {0, _("Website"), (char *)RG_PROJECT_WEBSITE, RG_DIALOG_FLAG_NORMAL, NULL},
+         RG_DIALOG_SEPARATOR,
++        #ifndef RG_TARGET_ESPRESSO
+         {4, _("Options"), NULL, have_option_btn ? RG_DIALOG_FLAG_HIDDEN : RG_DIALOG_FLAG_NORMAL , NULL},
 +        #endif
-         RG_DIALOG_END,
-     };
-     const rg_gui_option_t misc_options[] = {
-         {0, _("Font type"),     "-", RG_DIALOG_FLAG_NORMAL, &font_type_cb},
-         {0, _("Theme"),         "-", RG_DIALOG_FLAG_NORMAL, &theme_cb},
-+        #ifndef RG_TARGET_ESPRESSO // In Settings, General there
-         {0, _("Show clock"),    "-", RG_DIALOG_FLAG_NORMAL, &show_clock_cb},
-         {0, _("Timezone"),      "-", RG_DIALOG_FLAG_NORMAL, &timezone_cb},
-         {0, _("Language"),      "-", RG_DIALOG_FLAG_NORMAL, &language_cb},
-+        #endif
-         #ifdef RG_GPIO_LED // Only show disk LED option if disk LED GPIO pin is defined
-         {0, _("LED options"),   NULL, RG_DIALOG_FLAG_NORMAL, &led_indicator_cb},
-         #endif
+         // {1, _("View credits", NULL, RG_DIALOG_FLAG_NORMAL, NULL},
+         {2, _("Debug menu"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
+         {3, _("Reset settings"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
 diff --git a/components/retro-go/rg_gui.h b/components/retro-go/rg_gui.h
 index 1d16673..5eea2af 100644
 --- a/components/retro-go/rg_gui.h
@@ -740,7 +748,7 @@ index 2586818..7922662 100644
      {
          [RG_LANG_EN] = "File properties",
 diff --git a/launcher/main/applications.c b/launcher/main/applications.c
-index 6af4768..b395b21 100644
+index 6af4768..e82258a 100644
 --- a/launcher/main/applications.c
 +++ b/launcher/main/applications.c
 @@ -108,9 +108,14 @@ static void application_init(retro_app_t *app)
@@ -801,7 +809,29 @@ index 6af4768..b395b21 100644
      }
      else if (selected)
      {
-@@ -662,11 +685,17 @@ static void application(const char *desc, const char *name, const char *exts, co
+@@ -554,7 +577,9 @@ static void show_file_info(retro_file_t *file)
+         {3, _("CRC32"), filecrc, 1, NULL},
+         RG_DIALOG_SEPARATOR,
+         {5, _("Delete file"), NULL, 1, NULL},
++        #ifndef RG_TARGET_ESPRESSO
+         {1, _("Close"), NULL, 1, NULL},
++        #endif
+         RG_DIALOG_END,
+     };
+ 
+@@ -565,7 +590,11 @@ static void show_file_info(retro_file_t *file)
+         if (file->checksum)
+             sprintf(filecrc, "%08X (%d)", (int)file->checksum, file->app->crc_offset);
+ 
++#ifdef RG_TARGET_ESPRESSO
++        switch (rg_gui_dialog(_("File properties"), options, 0)) // The last is Delete file
++#else
+         switch (rg_gui_dialog(_("File properties"), options, -1))
++#endif
+         {
+         case 3:
+             application_get_file_crc32(file);
+@@ -662,11 +691,17 @@ static void application(const char *desc, const char *name, const char *exts, co
  {
      RG_ASSERT_ARG(desc && name && exts && part);
  
@@ -844,7 +874,7 @@ index 770c5e0..7ce57ee 100644
  }
  
 diff --git a/launcher/main/gui.c b/launcher/main/gui.c
-index e98606e..71841be 100644
+index e98606e..dac55d2 100644
 --- a/launcher/main/gui.c
 +++ b/launcher/main/gui.c
 @@ -23,6 +23,9 @@ retro_gui_t gui;
@@ -857,7 +887,7 @@ index e98606e..71841be 100644
      int line_height = TEXT_RECT("ABC123", 0).height;
      if (_line_height) *_line_height = line_height;
      return (gui.height - (HEADER_HEIGHT + 6) - (tab->navpath ? line_height : 0)) / line_height;
-@@ -34,8 +37,12 @@ void gui_init(bool cold_boot)
+@@ -34,9 +37,18 @@ void gui_init(bool cold_boot)
          .selected_tab = rg_settings_get_number(NS_APP, SETTING_SELECTED_TAB, 0),
          .startup_mode = rg_settings_get_number(NS_APP, SETTING_STARTUP_MODE, 0),
          .language     = rg_settings_get_number(NS_APP, SETTING_LANGUAGE, 0),
@@ -867,10 +897,16 @@ index e98606e..71841be 100644
 +#ifndef RG_TARGET_ESPRESSO
          .start_screen = rg_settings_get_number(NS_APP, SETTING_START_SCREEN, START_SCREEN_AUTO),
 +#endif
++#ifdef RG_TARGET_ESPRESSO
++        // Covers or nothing: there are no pictures of saves
++        .show_preview = rg_settings_get_number(NS_APP, SETTING_SHOW_PREVIEW, 1) ? PREVIEW_MODE_COVER_ONLY : PREVIEW_MODE_NONE,
++#else
          .show_preview = rg_settings_get_number(NS_APP, SETTING_SHOW_PREVIEW, PREVIEW_MODE_SAVE_COVER),
++#endif
          .scroll_mode  = rg_settings_get_number(NS_APP, SETTING_SCROLL_MODE, SCROLL_MODE_CENTER),
          .width        = rg_display_get_width(),
-@@ -141,6 +148,14 @@ rg_image_t *gui_get_image(const char *type, const char *subtype)
+         .height       = rg_display_get_height(),
+@@ -141,6 +153,14 @@ rg_image_t *gui_get_image(const char *type, const char *subtype)
      if (img)
          return img;
  
@@ -885,7 +921,7 @@ index e98606e..71841be 100644
      // Then fallback to built-in images
      for (const binfile_t **img = builtin_images; *img; img++)
      {
-@@ -239,10 +254,14 @@ void gui_update_theme(void)
+@@ -239,10 +259,14 @@ void gui_update_theme(void)
  void gui_save_config(void)
  {
      rg_settings_set_number(NS_APP, SETTING_SELECTED_TAB, gui.selected_tab);
@@ -900,7 +936,7 @@ index e98606e..71841be 100644
      rg_settings_set_number(NS_APP, SETTING_STARTUP_MODE, gui.startup_mode);
      for (int i = 0; i < gui.tabs_count; i++)
          rg_settings_set_number(NS_APP, SETTING_HIDE_TAB(gui.tabs[i]->name), !gui.tabs[i]->enabled);
-@@ -382,16 +401,27 @@ void gui_redraw(void)
+@@ -382,16 +406,27 @@ void gui_redraw(void)
      }
      else if (gui.browse)
      {
@@ -928,7 +964,7 @@ index e98606e..71841be 100644
          // gui_draw_tab_indicator();
      }
  
-@@ -412,7 +442,12 @@ void gui_draw_preview(tab_t *tab)
+@@ -412,7 +447,12 @@ void gui_draw_preview(tab_t *tab)
  void gui_draw_background(tab_t *tab, int shade)
  {
      // We can't losslessly change shade, must reload!
@@ -941,7 +977,7 @@ index e98606e..71841be 100644
      {
          rg_surface_free(tab->background);
          tab->background = NULL;
-@@ -420,6 +455,11 @@ void gui_draw_background(tab_t *tab, int shade)
+@@ -420,6 +460,11 @@ void gui_draw_background(tab_t *tab, int shade)
  
      if (!tab->background)
      {
@@ -953,7 +989,7 @@ index e98606e..71841be 100644
          tab->background = gui_get_image("background", tab->name); // Try background_<tabname>.png
          if (!tab->background)
              tab->background = gui_get_image("background", NULL); // Fallback to a background.png
-@@ -541,6 +581,10 @@ void gui_set_preview(tab_t *tab, rg_image_t *preview)
+@@ -541,6 +586,10 @@ void gui_set_preview(tab_t *tab, rg_image_t *preview)
          rg_surface_free(tab->preview);
  
      tab->preview = preview;
@@ -964,7 +1000,7 @@ index e98606e..71841be 100644
  }
  
  void gui_load_preview(tab_t *tab)
-@@ -629,6 +673,10 @@ void gui_load_preview(tab_t *tab)
+@@ -629,6 +678,10 @@ void gui_load_preview(tab_t *tab)
          file->missing_cover |= (tab->preview ? 0 : 1) << type;
      }
  
@@ -1029,7 +1065,7 @@ index 147c5f6..e334e87 100644
  &banner_doom,
  &banner_favorite,
 diff --git a/launcher/main/main.c b/launcher/main/main.c
-index c857b85..92b4cef 100644
+index c857b85..e8ed39e 100644
 --- a/launcher/main/main.c
 +++ b/launcher/main/main.c
 @@ -13,10 +13,15 @@
@@ -1060,7 +1096,15 @@ index c857b85..92b4cef 100644
  {
      if (event == RG_DIALOG_ENTER)
      {
-@@ -43,6 +51,9 @@ static rg_gui_event_t toggle_tabs_cb(rg_gui_option_t *option, rg_gui_event_t eve
+@@ -39,16 +47,30 @@ static rg_gui_event_t toggle_tabs_cb(rg_gui_option_t *option, rg_gui_event_t eve
+         rg_gui_option_t *opt = options;
+ 
+         for (size_t i = 0; i < gui.tabs_count; ++i)
++#ifdef RG_TARGET_ESPRESSO
++            *opt++ = (rg_gui_option_t){i, gui.tabs[i]->desc, "...", 1, &toggle_tab_cb};
++#else
+             *opt++ = (rg_gui_option_t){i, gui.tabs[i]->name, "...", 1, &toggle_tab_cb};
++#endif
          *opt++ = (rg_gui_option_t)RG_DIALOG_END;
  
          rg_gui_dialog(option->label, options, 0);
@@ -1070,7 +1114,21 @@ index c857b85..92b4cef 100644
      }
      return RG_DIALOG_VOID;
  }
-@@ -66,6 +77,49 @@ static rg_gui_event_t scroll_mode_cb(rg_gui_option_t *option, rg_gui_event_t eve
+ 
+-static rg_gui_event_t scroll_mode_cb(rg_gui_option_t *option, rg_gui_event_t event)
++#ifndef RG_TARGET_ESPRESSO
++static
++#endif
++rg_gui_event_t scroll_mode_cb(rg_gui_option_t *option, rg_gui_event_t event)
+ {
++#ifdef RG_TARGET_ESPRESSO
++    if (event == RG_DIALOG_ENTER)
++        event = RG_DIALOG_NEXT;
++#endif
+     const char *modes[SCROLL_MODE_COUNT] = {_("Center"), _("Paging")};
+     const int max = SCROLL_MODE_COUNT - 1;
+ 
+@@ -66,6 +88,72 @@ static rg_gui_event_t scroll_mode_cb(rg_gui_option_t *option, rg_gui_event_t eve
      return RG_DIALOG_VOID;
  }
  
@@ -1093,7 +1151,7 @@ index c857b85..92b4cef 100644
 +                continue;
 +            if (!strcmp(gui.tabs[i]->name, name))
 +                chosen = opt - options;
-+            *opt++ = (rg_gui_option_t){i, gui.tabs[i]->name, NULL, RG_DIALOG_FLAG_NORMAL, NULL};
++            *opt++ = (rg_gui_option_t){i, gui.tabs[i]->desc, NULL, RG_DIALOG_FLAG_NORMAL, NULL};
 +        }
 +        *opt++ = (rg_gui_option_t)RG_DIALOG_END;
 +
@@ -1103,7 +1161,11 @@ index c857b85..92b4cef 100644
 +        free(name);
 +        return RG_DIALOG_REDRAW;
 +    }
-+    snprintf(option->value, 32, "%s", *name ? name : _("Last used"));
++    const char *shown = _("Last used");
++    for (int i = 0; i < gui.tabs_count; ++i)
++        if (!strcmp(gui.tabs[i]->name, name))
++            shown = gui.tabs[i]->desc;
++    snprintf(option->value, 32, "%s", shown); // rg_gui_dialog has 32 for a value
 +    free(name);
 +    return RG_DIALOG_VOID;
 +}
@@ -1116,11 +1178,30 @@ index c857b85..92b4cef 100644
 +            gui.selected_tab = i;
 +    free(name);
 +}
++
++rg_gui_event_t show_covers_cb(rg_gui_option_t *option, rg_gui_event_t event)
++{
++    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT || event == RG_DIALOG_ENTER)
++    {
++        gui.show_preview = gui.show_preview ? PREVIEW_MODE_NONE : PREVIEW_MODE_COVER_ONLY;
++        gui_set_preview(gui_get_current_tab(), NULL);
++        if (gui.browse)
++        {
++            // As in show_preview_cb: a key that is held stops the loading
++            rg_input_wait_for_key(RG_KEY_ALL, false, 1000);
++            gui.joystick = 0;
++            gui_load_preview(gui_get_current_tab());
++        }
++        return RG_DIALOG_REDRAW;
++    }
++    strcpy(option->value, gui.show_preview ? _("On") : _("Off"));
++    return RG_DIALOG_VOID;
++}
 +#else
  static rg_gui_event_t start_screen_cb(rg_gui_option_t *option, rg_gui_event_t event)
  {
      const char *modes[START_SCREEN_COUNT] = {_("Auto"), _("Carousel"), _("Browser")};
-@@ -81,6 +135,7 @@ static rg_gui_event_t start_screen_cb(rg_gui_option_t *option, rg_gui_event_t ev
+@@ -81,6 +169,7 @@ static rg_gui_event_t start_screen_cb(rg_gui_option_t *option, rg_gui_event_t ev
      strcpy(option->value, modes[gui.start_screen]);
      return RG_DIALOG_VOID;
  }
@@ -1128,20 +1209,10 @@ index c857b85..92b4cef 100644
  
  static rg_gui_event_t show_preview_cb(rg_gui_option_t *option, rg_gui_event_t event)
  {
-@@ -111,6 +166,7 @@ static rg_gui_event_t show_preview_cb(rg_gui_option_t *option, rg_gui_event_t ev
+@@ -130,6 +219,30 @@ static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t eve
      return RG_DIALOG_VOID;
  }
  
-+#ifndef RG_TARGET_ESPRESSO
- static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
- {
-     int max = RG_COUNT(gui.themes) - 1;
-@@ -129,7 +185,31 @@ static rg_gui_event_t color_theme_cb(rg_gui_option_t *option, rg_gui_event_t eve
-     sprintf(option->value, "%d/%d", gui.color_theme + 1, max + 1);
-     return RG_DIALOG_VOID;
- }
-+#endif
-+
 +#ifdef RG_TARGET_ESPRESSO
 +rg_gui_event_t start_with_board_cb(rg_gui_option_t *option, rg_gui_event_t event)
 +{
@@ -1154,7 +1225,7 @@ index c857b85..92b4cef 100644
 +    strcpy(option->value, enabled ? _("On") : _("Off"));
 +    return RG_DIALOG_VOID;
 +}
- 
++
 +static rg_gui_event_t quit_cb(rg_gui_option_t *option, rg_gui_event_t event)
 +{
 +    if (event == RG_DIALOG_ENTER)
@@ -1164,19 +1235,12 @@ index c857b85..92b4cef 100644
 +    }
 +    return RG_DIALOG_VOID;
 +}
-+#else
++#endif
++
  static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t event)
  {
      const char *modes[] = {_("Last game"), _("Launcher")};
-@@ -143,6 +223,7 @@ static rg_gui_event_t startup_app_cb(rg_gui_option_t *option, rg_gui_event_t eve
-     strcpy(option->value, modes[gui.startup_mode % (max + 1)]);
-     return RG_DIALOG_VOID;
- }
-+#endif
- 
- #ifdef RG_ENABLE_NETWORKING
- static rg_gui_event_t updater_cb(rg_gui_option_t *option, rg_gui_event_t event)
-@@ -211,6 +292,10 @@ static void retro_loop(void)
+@@ -211,6 +324,10 @@ static void retro_loop(void)
          webui_start();
  #endif
  
@@ -1187,7 +1251,7 @@ index c857b85..92b4cef 100644
      if (!gui_get_current_tab())
          gui.selected_tab = 0;
      tab = gui_set_current_tab(gui.selected_tab);
-@@ -246,10 +331,18 @@ static void retro_loop(void)
+@@ -246,12 +363,20 @@ static void retro_loop(void)
              }
          }
  
@@ -1199,14 +1263,16 @@ index c857b85..92b4cef 100644
          {
              if (joystick == RG_KEY_MENU)
                  rg_gui_about_menu();
-+#ifdef RG_TARGET_ESPRESSO
-+            else if (joystick == RG_KEY_X)
-+                settings_menu();
-+#endif
              else
++#ifdef RG_TARGET_ESPRESSO
++                settings_menu();
++#else
                  rg_gui_options_menu();
++#endif
  
-@@ -367,6 +460,12 @@ static void retro_loop(void)
+             gui_update_theme();
+             gui_save_config();
+@@ -367,6 +492,12 @@ static void retro_loop(void)
          {
              rg_task_delay(10);
          }
@@ -1219,29 +1285,7 @@ index c857b85..92b4cef 100644
      }
  }
  
-@@ -415,15 +514,21 @@ void event_handler(int event, void *arg)
- static void options_handler(rg_gui_option_t *dest)
- {
-     const rg_gui_option_t options[] = {
-+        #ifndef RG_TARGET_ESPRESSO
-         {0, _("Color theme"),  "-", RG_DIALOG_FLAG_NORMAL, &color_theme_cb},
-+        #endif
-         {0, _("Preview"),      "-", RG_DIALOG_FLAG_NORMAL, &show_preview_cb},
-         {0, _("Scroll mode"),  "-", RG_DIALOG_FLAG_NORMAL, &scroll_mode_cb},
-+        #ifndef RG_TARGET_ESPRESSO // In Settings, General there
-         {0, _("Start screen"), "-", RG_DIALOG_FLAG_NORMAL, &start_screen_cb},
-         {0, _("Hide tabs"),    "-", RG_DIALOG_FLAG_NORMAL, &toggle_tabs_cb},
-+        #endif
-         #ifdef RG_ENABLE_NETWORKING
-         {0, _("File server"),  "-", RG_DIALOG_FLAG_NORMAL, &webui_switch_cb},
-         #endif
-+        #ifndef RG_TARGET_ESPRESSO
-         {0, _("Startup app"),  "-", RG_DIALOG_FLAG_NORMAL, &startup_app_cb},
-+        #endif
-         RG_DIALOG_END,
-     };
-     memcpy(dest, options, sizeof(options));
-@@ -435,6 +540,9 @@ static void about_handler(rg_gui_option_t *dest)
+@@ -435,6 +566,9 @@ static void about_handler(rg_gui_option_t *dest)
      #if defined(RG_ENABLE_NETWORKING) && RG_UPDATER_ENABLE
      *dest++ = (rg_gui_option_t){0, _("Check for updates"), NULL, RG_DIALOG_FLAG_NORMAL, &updater_cb};
      #endif
@@ -1251,7 +1295,7 @@ index c857b85..92b4cef 100644
      *dest++ = (rg_gui_option_t)RG_DIALOG_END;
  }
  
-@@ -449,6 +557,10 @@ void app_main(void)
+@@ -449,6 +583,10 @@ void app_main(void)
      app = rg_system_init(32000, &handlers, NULL);
      app->configNs = "launcher";
      app->isLauncher = true;

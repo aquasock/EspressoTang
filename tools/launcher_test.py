@@ -18,7 +18,7 @@ import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
-UP, DOWN, RIGHT, ENTER, BACK, MENU, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"x"
+UP, DOWN, RIGHT, ENTER, BACK, MENU, OPTIONS, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"o", b"x"
 
 results = []
 
@@ -80,7 +80,7 @@ def main():
 
         # Closed by X and by Esc, with what is behind it as it was.
         sh.pending = b""
-        keys(SETTINGS, SETTINGS, SETTINGS, BACK, wait=0.6)
+        keys(SETTINGS, SETTINGS, OPTIONS, OPTIONS, SETTINGS, BACK, wait=0.6)
         keys(SETTINGS, wait=0.6)
         for _ in range(10):                 # into each menu in it, and back
             keys(ENTER, BACK, DOWN, wait=0.4)
@@ -131,15 +131,17 @@ def main():
         sh.pending = b""
         keys(ENTER, wait=3)
         check("another language: it starts again", b"status=" not in sh.pending, sh.pending)
-        # General: Autostart, gb for the Start screen, and the first of Hide screens.
-        keys(SETTINGS, ENTER, DOWN, DOWN, DOWN, RIGHT, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER, wait=0.6)
-        keys(DOWN, ENTER, ENTER, BACK, BACK, BACK, wait=0.6)
+        keys(SETTINGS, ENTER, DOWN, DOWN, DOWN, RIGHT, BACK, DOWN, wait=0.6)     # General: Autostart
+        # Video: gb for the Start screen, the first of Hide screens, no covers, and pages.
+        keys(ENTER, ENTER, DOWN, DOWN, DOWN, ENTER, DOWN, ENTER, ENTER, BACK, wait=0.6)
+        keys(DOWN, ENTER, DOWN, ENTER, BACK, BACK, wait=0.6)
         ser.write(b"\x03")
         status, text = sh.finish(5)
         check("and Ctrl-C ends both", status not in (0, 1) and "launcher" not in sh.run("ps")[1], f"{status} {text}")
         text = sh.run(f"cat {CONFIG}/global.json {CONFIG}/launcher.json")[1]
         check("the settings are kept", re.search(r'"Language":\s*1\b', text) and
               re.search(r'"StartWithBoard":\s*1\b', text) and re.search(r'"StartTab":\s*"gb"', text) and
+              re.search(r'"ShowPreview":\s*0\b', text) and re.search(r'"ScrollMode":\s*1\b', text) and
               len(re.findall(r'"HideTab\.\w+":\s*1\b', text)) == 1, text)
 
         # gb is 2, and the next 3. Which one it is on is noted as a menu is closed.

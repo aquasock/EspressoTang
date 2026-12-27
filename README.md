@@ -223,7 +223,7 @@ PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size.
 one runs `nes GAME`, and after the game the launcher comes back at the same place. Its
 settings and lists are in `/sd/retro-go/config`, the settings as retro-go's JSON: `global.json` has
 what is one for all programs and `launcher.json` the launcher's own. Settings, on X, has the
-menus; what is not in them yet is in Options. With "Autostart", in General there,
+menus. With "Autostart", in General there,
 the board starts with the launcher, and its Quit, or Ctrl-C at the console, leads to the shell.
 
 | pad | keyboard or USB console | |
@@ -233,8 +233,7 @@ the board starts with the launcher, and its Quit, or Ctrl-C at the console, lead
 | B | Esc or Backspace | back |
 | - and + | Shift-Tab and Tab | the tabs |
 | HOME | m | about, and Quit |
-| ZL or ZR | o | options |
-| X | x | Settings; again to close it |
+| X, ZL or ZR | x or o | Settings; again to close it |
 
 `nes GAME` plays a `.nes`, or a `.zip` with one, of at most 2 MB on
 [TinyNES](https://github.com/aquasock/TinyNES), an FPGA core and a player that are on the card as
