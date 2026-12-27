@@ -95,6 +95,39 @@ def main():
         check("and the game is still chosen", f"nes: {GAME}: not a NES game" in text, text)
         keys(b"", wait=11)
 
+        # With a save state and a battery save. What it runs is an echo meanwhile.
+        name = GAME.rsplit("/", 1)[1][:-4]
+        state, battery = f"/sd/states/nes/{name}.state", f"/sd/saves/nes/{name}.sav"
+        ser.write(b"\x03")
+        sh.finish(5)
+        sh.run(f"mkdir -p /sd/states/nes /sd/saves/nes; printf 'NES\\x1a' > '{GAME}'")
+        check("nes says that there is no state", "no save state" in sh.run(f"nes --resume '{GAME}'", 15)[1])
+        sh.run(f"echo nothing > '{GAME}'")
+        sh.run(f"echo state > '{state}'; echo battery > '{battery}'; cp /bin/nes /tmp/nes; cp /bin/echo /bin/nes")
+        sh.start("launcher back")
+        keys(b"", wait=2)
+        sh.pending = b""
+        keys(ENTER, ENTER, wait=1)          # Resume game comes first
+        check("resumes the save state", f"--resume {GAME}".encode() in sh.pending, sh.pending)
+        keys(ENTER, DOWN, DOWN, DOWN, ENTER, ENTER, wait=0.8)   # Delete save, and No
+        sh.pending = b""
+        keys(ENTER, DOWN, ENTER, wait=1)
+        check("starts a new game with one", GAME.encode() in sh.pending and b"--resume" not in sh.pending, sh.pending)
+        keys(ENTER, DOWN, DOWN, DOWN, ENTER, UP, wait=0.8)      # and now Yes
+        ser.write(b"\x03")
+        sh.finish(5)
+        kept_files = [sh.run(f"test -e '{path}'")[0] == 0 for path in (state, battery)]
+        sh.start("launcher back")
+        keys(b"", wait=2)
+        keys(ENTER, DOWN, DOWN, DOWN, ENTER, UP, ENTER, wait=0.8)
+        ser.write(b"\x03")
+        sh.finish(5)
+        kept_files += [sh.run(f"test -e '{path}'")[0] == 0 for path in (state, battery)]
+        check("deletes the battery save alone, if told Yes", kept_files == [True, True, True, False], kept_files)
+        sh.run(f"rm '{state}'; cp /tmp/nes /bin/nes; rm /tmp/nes")
+        sh.start("launcher back")
+        keys(b"", wait=2)
+
         keys(MENU, wait=0.8)
         keys(UP, UP, UP, UP, UP)            # over the top, to Quit at the end
         ser.write(ENTER)
@@ -178,6 +211,8 @@ def main():
         check("nes without a game", sh.run("nes /none")[0] == 1 and sh.run("nes")[0] == 2)
     finally:
         sh.run(f"rm '{GAME}'")
+        sh.run("rm -f '/sd/states/nes/ launcher test.state' '/sd/saves/nes/ launcher test.sav'")
+        sh.run("test -e /tmp/nes && cp /tmp/nes /bin/nes && rm /tmp/nes")
         sh.run(f"rm -r {CONFIG}")
         if kept:
             sh.run(f"mv {CONFIG}.kept {CONFIG}")

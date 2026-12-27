@@ -220,7 +220,9 @@ under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick o
 gamepad: a tab for each system there is a program for, favourites and what was played
 last. Games go into `/sd/media/nes`, in folders if you like, and may be zipped; a cover is a
 PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size. Choosing
-one runs `nes GAME`, and after the game the launcher comes back at the same place. Its
+one runs `nes GAME`, and after the game the launcher comes back at the same place. Resume game
+goes on from the game's save state, and Delete save erases its battery save but not that state;
+each can be chosen only if there is one. Its
 settings and lists are in `/sd/retro-go/config`, the settings as retro-go's JSON: `global.json` has
 what is one for all programs and `launcher.json` the launcher's own. Settings, on X, has the
 menus. With "Autostart", in General there,
@@ -246,7 +248,8 @@ last game ended. It needs the wired pad, and the board started on a wall supply.
 
 A cartridge's battery save is kept in `/sd/saves/nes` as the game's name with `.sav`, and one save
 state a game in `/sd/states/nes` with `.state`; TinyTang's files have the same contents. HOME with L
-saves the state and HOME with R loads it. The battery save comes out of the game only when it is
+saves the state and HOME with R loads it. `nes --resume GAME` goes on from the state: the BL616
+presses HOME and R, as a Bluetooth pad, until the player says that it has loaded it. The battery save comes out of the game only when it is
 left with HOME and -, not with RECONFIG. The BL616 holds both until EspressoOS is back, when `nes --saves`,
 started by way of `/etc/next`, puts them on the card, so switching the power off before that loses
 them. If they cannot be written it says so, and `nes --saves` tries again, until the next game. A

@@ -31,6 +31,7 @@ static struct {
 } s_files[FILES];
 static unsigned s_file; // the one whose places are being said
 static uint32_t s_sizes[FILES], s_tag;
+static bool s_resume; // the state, as soon as the game runs
 static bool s_open;
 static volatile bool s_busy;
 static bool s_slow;
@@ -101,7 +102,7 @@ static const char *load(uint8_t *part, bool *gone)
         return "the card does not answer";
     const char *wrong = pass(part, false, 0);
     if (!wrong && s_files[FILE_PROGRAM].count)
-        wrong = play_check(part, s_sizes);
+        wrong = play_check(part, s_sizes, s_resume);
     if (wrong)
         return wrong;
     if (!gowin_open())
@@ -134,6 +135,7 @@ static void forget(void)
     for (unsigned i = 0; i < FILES; i++)
         s_files[i].count = s_sizes[i] = 0;
     s_file = FILE_CORE;
+    s_resume = false;
 }
 
 static int go(void)
@@ -256,6 +258,10 @@ int core_command(int argc, char **argv)
     if ((!strcmp(argv[1], "battery") || !strcmp(argv[1], "state")) && argc == 3 && s_open) {
         s_file = *argv[1] == 'b' ? FILE_BATTERY : FILE_STATE;
         s_sizes[s_file] = strtoul(argv[2], NULL, 10);
+        return 0;
+    }
+    if (!strcmp(argv[1], "resume") && argc == 2 && s_open && s_files[FILE_STATE].count) {
+        s_resume = true;
         return 0;
     }
     if (!strcmp(argv[1], "kept") && argc <= 3)

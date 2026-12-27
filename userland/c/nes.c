@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// nes GAME: play it on TinyNES. The FPGA gets TinyNES's core, so this system
+// nes [--resume] GAME: play it on TinyNES, from its save state if so asked. The FPGA gets TinyNES's core, so this system
 // stops; it is back when HOME and - are held in the game, or RECONFIG is pressed.
 // Then init starts `nes --saves`, which puts what was saved on the card.
 #include <errno.h>
@@ -28,7 +28,7 @@ static const struct {
     { "battery", "battery save", "/sd/saves/nes", ".sav" },
     { "state", "save state", "/sd/states/nes", ".state" },
 };
-enum { KINDS = sizeof kinds / sizeof *kinds };
+enum { BATTERY, STATE, KINDS };
 
 // The launcher gives itself here, to be started again after the game.
 static const char *launcher;
@@ -237,8 +237,11 @@ int main(int argc, char **argv)
         launcher = argv[2];
         return after();
     }
+    const bool resume = argc == 3 && !strcmp(argv[1], "--resume");
+    if (resume)
+        argv++, argc--;
     if (argc != 2 || argv[1][0] == '-') {
-        fprintf(stderr, "usage: nes GAME\n       nes --saves\n");
+        fprintf(stderr, "usage: nes [--resume] GAME\n       nes --saves\n");
         return 2;
     }
     launcher = getenv("LAUNCHER");
@@ -275,6 +278,8 @@ int main(int argc, char **argv)
         if (stat(paths[kind], &is) < 0 && errno == ENOENT)
             strcpy(paths[kind], "-");
     }
+    if (resume && paths[STATE][0] == '-')
+        return fail(argv[1], "it has no save state to resume");
 
     snprintf(next, sizeof next, "/bin/nes\n--saves\n%s\n", launcher ? launcher : "");
     if (!launcher)
@@ -285,7 +290,8 @@ int main(int argc, char **argv)
         return fail(NEXT, strerror(errno));
     printf("Starting %s\nHold HOME and - in the game to come back.\n", strrchr(game, '/') + 1);
     fflush(stdout);
-    snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s", CORE, PLAYER, game, paths[0], paths[1]);
+    snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s%s", CORE, PLAYER, game, paths[BATTERY], paths[STATE],
+             resume ? "\nresume" : "");
     if (!write_file("/dev/core", 0, request, strlen(request))) {
         const int why = errno;
         unlink(NEXT);

@@ -15,8 +15,8 @@
 // Before the core is touched, with the card: look at the files, whose sizes
 // these are by their FILE_ number, 0 for no save or state. NULL if they can be
 // sent, else why not. `part` has PART sectors and starts a cache line. What was
-// kept from the last game is gone.
-const char *play_check(uint8_t *part, const uint32_t *sizes);
+// kept from the last game is gone. With `resume` the game goes on from the state.
+const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume);
 
 // Once the core has started. Returns when the game is over. NULL if nothing
 // went wrong. `flash` says whether the FPGA is still TinyNES's and has to load

@@ -491,7 +491,7 @@ index 79c534c..e54457e 100644
  #define RG_BASE_PATH_THEMES RG_BASE_PATH "/themes"
  #define RG_BASE_PATH_BORDERS RG_BASE_PATH "/borders"
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
-index 9f077a6..d634ab4 100644
+index 9f077a6..6ca3f3d 100644
 --- a/components/retro-go/rg_system.c
 +++ b/components/retro-go/rg_system.c
 @@ -19,6 +19,12 @@
@@ -660,11 +660,11 @@ index 9f077a6..d634ab4 100644
 +    return false;
 +}
 +
-+int rg_system_run(const char *name, const char *args)
++int rg_system_run(const char *name, const char *option, const char *args)
 +{
 +    extern char **environ;
 +    char path[RG_PATH_MAX];
-+    char *const argv[] = {(char *)name, (char *)args, NULL};
++    char *const argv[] = {(char *)name, (char *)(option ?: args), option ? (char *)args : NULL, NULL};
 +    int status = 0, error = ENOENT;
 +    pid_t child;
 +
@@ -712,7 +712,7 @@ index 9f077a6..d634ab4 100644
          if (level >= 0 && level < RG_LOG_MAX)
          {
 diff --git a/components/retro-go/rg_system.h b/components/retro-go/rg_system.h
-index 7810e65..5806770 100644
+index 7810e65..4f86a42 100644
 --- a/components/retro-go/rg_system.h
 +++ b/components/retro-go/rg_system.h
 @@ -219,6 +219,9 @@ void rg_system_restart(void) __attribute__((noreturn));
@@ -720,7 +720,7 @@ index 7810e65..5806770 100644
  void rg_system_switch_app(const char *part, const char *name, const char *args, uint32_t flags) __attribute__((noreturn));
  bool rg_system_have_app(const char *app);
 +#ifdef RG_TARGET_ESPRESSO
-+int rg_system_run(const char *app, const char *args); // Returns when it ends, with its exit status
++int rg_system_run(const char *app, const char *option, const char *args); // Returns when it ends, with its exit status
 +#endif
  void rg_system_set_indicator(rg_indicator_t indicator, bool on);
  bool rg_system_get_indicator(rg_indicator_t indicator);
@@ -748,7 +748,7 @@ index 2586818..7922662 100644
      {
          [RG_LANG_EN] = "File properties",
 diff --git a/launcher/main/applications.c b/launcher/main/applications.c
-index 6af4768..e82258a 100644
+index 6af4768..f3a6bad 100644
 --- a/launcher/main/applications.c
 +++ b/launcher/main/applications.c
 @@ -108,9 +108,14 @@ static void application_init(retro_app_t *app)
@@ -775,7 +775,7 @@ index 6af4768..e82258a 100644
      bookmark_add(BOOK_TYPE_RECENT, file); // This could relocate *file, but we no longer need it
 +#ifdef RG_TARGET_ESPRESSO
 +    gui_save_config();
-+    rg_system_run(part, path);
++    rg_system_run(part, load_state != -1 ? "--resume" : NULL, path);
 +    gui_set_preview(gui_get_current_tab(), NULL); // It may have a save now
 +    free(part);
 +    free(name);
@@ -831,7 +831,83 @@ index 6af4768..e82258a 100644
          {
          case 3:
              application_get_file_crc32(file);
-@@ -662,11 +691,17 @@ static void application(const char *desc, const char *name, const char *exts, co
+@@ -592,10 +621,16 @@ static void show_file_info(retro_file_t *file)
+ void application_show_file_menu(retro_file_t *file, bool advanced)
+ {
+     char *rom_path = strdup(get_file_path(file));
++#ifdef RG_TARGET_ESPRESSO
++    char *sram_path = calloc(1, RG_PATH_MAX + 1);
++    bool has_save = list_saved(file, SAVED_STATE, sram_path, RG_PATH_MAX); // One a game
++    bool has_sram = list_saved(file, SAVED_BATTERY, sram_path, RG_PATH_MAX);
++#else
+     char *sram_path = rg_emu_get_path(RG_PATH_SAVE_SRAM, rom_path);
+     rg_emu_states_t *savestates = rg_emu_get_states(rom_path, 4);
+     bool has_save = savestates->used > 0; // Don't rely on file->saves just yet
+     bool has_sram = rg_storage_exists(sram_path);
++#endif
+     bool is_fav = bookmark_exists(BOOK_TYPE_FAVORITE, file);
+     int slot = -1;
+ 
+@@ -604,7 +639,11 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+         {1, _("New game"), NULL, 1, NULL},
+         RG_DIALOG_SEPARATOR,
+         {3, is_fav ? _("Del favorite") : _("Add favorite"), NULL, 1, NULL},
++#ifdef RG_TARGET_ESPRESSO
++        {2, _("Delete save"), NULL, has_sram, NULL},
++#else
+         {2, _("Delete save"), NULL, has_save || has_sram, NULL},
++#endif
+         RG_DIALOG_SEPARATOR,
+         {4, _("Properties"), NULL, 1, NULL},
+         RG_DIALOG_END,
+@@ -614,8 +653,12 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+     switch (sel)
+     {
+     case 0:
++#ifdef RG_TARGET_ESPRESSO
++        slot = 0;
++#else
+         if ((slot = rg_gui_savestate_menu(_("Resume"), rom_path)) == -1)
+             break;
++#endif
+         /* fallthrough */
+     case 1:
+         crc_cache_save();
+@@ -624,6 +667,15 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+         break;
+ 
+     case 2:
++#ifdef RG_TARGET_ESPRESSO
++        if (rg_gui_confirm(_("Delete the battery save?"), file->name, false))
++        {
++            if (remove(sram_path) != 0)
++                rg_gui_alert(_("Not deleted"), strerror(errno));
++            rg_storage_commit();
++            gui_set_preview(gui_get_current_tab(), NULL); // What is said of the game is read again
++        }
++#else
+         while ((slot = rg_gui_savestate_menu(_("Delete save?"), rom_path)) != -1)
+         {
+             remove(savestates->slots[slot].preview);
+@@ -634,6 +686,7 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+         {
+             remove(sram_path);
+         }
++#endif
+         break;
+ 
+     case 3:
+@@ -653,7 +706,9 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+ 
+     free(rom_path);
+     free(sram_path);
++#ifndef RG_TARGET_ESPRESSO
+     free(savestates);
++#endif
+ 
+     // gui_redraw();
+ }
+@@ -662,11 +717,17 @@ static void application(const char *desc, const char *name, const char *exts, co
  {
      RG_ASSERT_ARG(desc && name && exts && part);
  
@@ -1012,7 +1088,7 @@ index e98606e..dac55d2 100644
      {
          RG_LOGD("No image found for '%s'\n", file->name);
 diff --git a/launcher/main/gui.h b/launcher/main/gui.h
-index fc3fe84..2865c1e 100644
+index fc3fe84..b5f1236 100644
 --- a/launcher/main/gui.h
 +++ b/launcher/main/gui.h
 @@ -113,6 +113,12 @@ typedef struct tab_s {
@@ -1028,7 +1104,7 @@ index fc3fe84..2865c1e 100644
      gui_event_handler_t event_handler;
  } tab_t;
  
-@@ -140,6 +146,12 @@ typedef struct {
+@@ -140,6 +146,14 @@ typedef struct {
  
  extern retro_gui_t gui;
  extern const binfile_t *builtin_images[];
@@ -1037,6 +1113,8 @@ index fc3fe84..2865c1e 100644
 +int list_lines(const tab_t *tab); // userland/launcher/port/list.c
 +void list_draw(tab_t *tab);
 +void list_look(tab_t *tab, const void *of); // A retro_file_t
++enum {SAVED_BATTERY, SAVED_STATE};
++bool list_saved(const void *of, int kind, char *path, size_t size);
 +#endif
  
  tab_t *gui_add_tab(const char *name, const char *desc, void *arg, void *event_handler);

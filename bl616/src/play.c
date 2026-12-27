@@ -27,10 +27,13 @@
 // In link mode the core itself sends a frame every half second at least, even
 // if its processor has stopped.
 #define GONE_MS 2000
+#define PRESS_MS 40     // how often a button is said to be held; it is let go after 250
+#define RESUME_MS 5000  // for the player to load the state
 
 static volatile bool s_playing;
 static head_t s_program;
 static uint32_t s_game_size, s_game_crc;
+static bool s_resume;
 
 // From the card, for the player, until it has them.
 static kept_t s_give[KEPT];
@@ -146,8 +149,9 @@ static const char *give_load(kept_t *give, unsigned file, uint8_t *part, uint32_
     return NULL;
 }
 
-const char *play_check(uint8_t *part, const uint32_t *sizes)
+const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume)
 {
+    s_resume = resume;
     const uint32_t game_size = sizes[FILE_GAME];
     source_t s;
     uint32_t crc;
@@ -439,6 +443,22 @@ static const char *give(void)
     return NULL;
 }
 
+// The player has the card's state but loads it only for HOME and R. Its core takes
+// a Bluetooth pad's buttons from here, as TinyTang sends them, so they are pressed
+// until the player says what came of it.
+static bool resume(void)
+{
+    static const uint8_t held[] = { 0xaa, 0, 5, 0x09, 0x18, 0, 0, 0 }, none[] = { 0xaa, 0, 5, 0x09, 0, 0, 0, 0 };
+    const uint32_t start = play_ms();
+    bool answered = false;
+    while (!answered && play_ms() - start < RESUME_MS) {
+        play_write(held, sizeof(held));
+        answered = wait_line("NES STATE LOAD ", NULL, PRESS_MS, 0) == HEARD;
+    }
+    play_write(none, sizeof(none));
+    return answered && strstr(s_heard.line, "LOAD OK");
+}
+
 static const char *start(uint8_t *part, bool *gone)
 {
     static const char want[] = "TinyNES WANT ";
@@ -476,9 +496,10 @@ static const char *start(uint8_t *part, bool *gone)
         if (wrong)
             return wrong;
     }
+    const bool resumed = !s_resume || resume();
     // The player ends in its boot ROM.
     *gone = wait_line("TinyNES LOAD", NULL, 0, GONE_MS) == SILENT;
-    return NULL;
+    return resumed ? NULL : "the save state could not be resumed";
 }
 
 const char *play_run(uint8_t *part, bool *flash)

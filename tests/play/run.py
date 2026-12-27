@@ -63,11 +63,22 @@ MUTANTS = [
     ("core.c", "!s_files[FILE_PROGRAM].count != !s_files[FILE_GAME].count", "false"),
     ("core.c", "s_files[i].count = s_sizes[i] = 0;", "s_files[0].count = 0;"),
     ("core.c", "        s_busy = false;\n        bool flash;", "        bool flash;"),
+    ("core.c", "    s_resume = false;\n", ""),
+    ("core.c", " && s_files[FILE_STATE].count) {", ") {"),
+    ("play.c", "!s_resume || resume()", "true"),
+    ("play.c", "!s_resume || resume()", "resume()"),
+    ("play.c", "0x09, 0x18, 0, 0, 0", "0x09, 0x08, 0, 0, 0"),
+    ("play.c", "    play_write(none, sizeof(none));\n", ""),
+    ("play.c", "while (!answered && play_ms() - start < RESUME_MS) {", "while (!answered) {"),
+    ("play.c", "while (!answered && play_ms() - start < RESUME_MS) {", "while (play_ms() - start < RESUME_MS) {"),
+    ("play.c", 'answered && strstr(s_heard.line, "LOAD OK")', "answered"),
+    ("play.c", "NULL, PRESS_MS, 0)", "NULL, 10 * PRESS_MS, 0)"),
 ]
 PROGRAM_AT = 0x40000000
 GAME_AT = 0x40300010
 BATTERY_AT, STATE_AT, SETTINGS_AT = 0x40361000, 0x40362f08, 0x40090d98
 SETTINGS = bytes([0, 1, 6, 7, 2, 3, 4, 5] * 2 + [0, 0, 100, 0])
+HOME_R, RELEASED = bytes.fromhex("aa00050918000000"), bytes.fromhex("aa00050900000000")
 ATONCE = 12
 LIMIT = 200_000     # of virtual ms: whoever waits longer hangs
 
@@ -124,6 +135,7 @@ class TinyNES:
         self.spoiled = self.noise = 0
         self.plays_at = 1 << 32
         self.asks, self.ask_until = [], None
+        self.pads, self.answered = [], False    # what the link pressed, and when
 
     def way(self, name, default=0):
         return self.ways.get(name, default)
@@ -144,6 +156,8 @@ class TinyNES:
     def take(self, data):
         if self.dead_at is not None or self.way("deaf"):
             return
+        if self.now >= self.plays_at:
+            return self.press(data)
         self.input += data
         while True:
             if self.expects == "header":
@@ -180,6 +194,17 @@ class TinyNES:
                     self.box[self.address] = self.image
                     self.say(b"\x06", min(self.size // 200, 500))
                     self.loaded()
+
+    def press(self, data):
+        """In a game its core takes frames, and this one a Bluetooth pad's."""
+        self.pads.append((self.now, data))
+        answer = self.way("answer", "OK F=0 FROM=900 US=800")
+        if data != HOME_R or self.answered or not answer:
+            return
+        self.answered = True
+        line = f"TinyNES NES STATE LOAD {answer}\r\n".encode()
+        self.out.append((self.now + self.way("slow", 20), b"\xaa" + struct.pack(">HB", len(line) + 1, 0x20) + line))
+        self.out.sort(key=lambda said: said[0])
 
     def loaded(self):
         self.text(f"TinyNES RUN {self.address:08x}")
@@ -350,7 +375,7 @@ class Board:
             found[kind] = data
         return found, wrong
 
-    def run(self, core, program, game, seed=1, size=None, cut=0, faults={}, skip=(), saves={}, **ways):
+    def run(self, core, program, game, seed=1, size=None, cut=0, faults={}, skip=(), saves={}, resume=False, **ways):
         lib, rng = self.lib, random.Random(seed)
         disk, places = b"", []
         for content in (core, program, game, *saves.values()):
@@ -382,6 +407,8 @@ class Board:
             elif name != "core":
                 check(name, self.command(*([name] + [len(game) if size is None else size, "cafe0123"] * (name == "game"))) == 0)
             check("add " + name, self.command("add", *runs) == 0)
+        if resume:
+            check("resume", self.command("resume") == 0)
         started = self.now.value
         code = self.command("go")
         self.took = self.now.value - started
@@ -488,6 +515,27 @@ def test(lib):
     check("a huge one", board.run(core, program, game, states=[huge]) == 0 and board.kept() == ({}, None))
     board.run(core, program, game, leaves=left)
     check("a new game forgets the last", board.run(core, program, game) == 0 and board.kept() == ({}, None))
+
+    # A state that the game goes on from, as if HOME and R were pressed.
+    def pressed():
+        pads = board.nes.pads
+        check("HOME and R", len(pads) >= 2 and all(data == HOME_R for _, data in pads[:-1]))
+        check("then let go", pads[-1][1] == RELEASED)
+        check("held all the while", all(b - a < 200 for (a, _), (b, _) in zip(pads, pads[1:])))
+        return pads[-1][0] - pads[0][0]
+    check("nothing is pressed otherwise", board.run(core, program, game, saves=old, battery=8192) == 0 and board.nes.pads == [])
+    check("resumed", board.run(core, program, game, saves=old, battery=8192, resume=True, leaves=left) == 0)
+    check("at once", pressed() < 100 and board.nes.box.get(STATE_AT) == state)
+    check("and played to its end", board.took > 60_000 and board.kept() == ({"battery": left}, None) and "was left" in board.last())
+    check("resumed late", board.run(core, program, game, saves=old, battery=8192, resume=True, slow=900) == 0 and 850 < pressed() < 1100)
+    for answer in ("EMPTY F=0", "REFUSED another core", "FAILED F=0", None):
+        code = board.run(core, program, game, saves=old, battery=8192, resume=True, leaves=left, answer=answer)
+        check(f"not resumed: {answer}", code == 1 and "not be resumed" in board.last() and pressed() < 5500)
+        check("but played, and saved", board.took > 60_000 and board.kept()[0] == {"battery": left} and board.events == there + back)
+    check("the next is not", board.run(core, program, game, saves=old, battery=8192) == 0 and board.nes.pads == [])
+    check("resumed, then RECONFIG", board.run(core, program, game, saves=old, battery=8192, resume=True, reconfig=1) == 0 and board.events == there)
+    board.command("begin")
+    check("nothing to resume", board.command("resume") == 1)
 
     def refused(what, why, core=core, program=program, game=game, **more):
         check(what, board.run(core, program, game, **more) == 1)

@@ -130,8 +130,8 @@ fn whole(path: &str) -> KResult<(Places, u64)> {
 }
 
 /// Written by root: the path of a core's file, or a line each for it, a program, a
-/// game, the game's battery save and its save state, the last two "-" for none. The
-/// BL616 tells whose what it keeps is by the CRC-32 of the game's path.
+/// game, the game's battery save and its save state, the last two "-" for none; and
+/// "resume" for the game to go on from that state. The BL616 tells whose what it keeps is by the CRC-32 of the game's path.
 pub struct CoreDevice;
 
 impl Device for CoreDevice {
@@ -144,7 +144,11 @@ impl Device for CoreDevice {
             return Err(KError::PermissionDenied);
         }
         let text = core::str::from_utf8(buf).map_err(|_| KError::InvalidArgument)?.trim_end_matches('\n');
-        let paths: Vec<&str> = text.split('\n').collect();
+        let mut paths: Vec<&str> = text.split('\n').collect();
+        let resume = paths.len() == 6 && paths[5] == "resume" && paths[4] != "-";
+        if resume {
+            paths.pop();
+        }
         if !matches!(paths.len(), 1 | 5) || paths.iter().enumerate().any(|(i, path)| !path.starts_with('/') && (i < 3 || *path != "-")) {
             return Err(KError::InvalidArgument);
         }
@@ -168,6 +172,9 @@ impl Device for CoreDevice {
         for (line, places) in &more {
             link::command(line)?;
             say(places)?;
+        }
+        if resume {
+            link::command("core resume")?;
         }
         scheduler::spawn("core", go, 0, 0, PRIO_DEFAULT + 10)?;
         Ok(buf.len())

@@ -30,11 +30,22 @@ int list_lines(const tab_t *tab)
     return (GAMES_BOTTOM - GAMES_TOP) / LINE - (tab->navpath ? 1 : 0);
 }
 
+// Where the game's battery save or save state is; false if it has none.
+bool list_saved(const void *of, int kind, char *path, size_t size)
+{
+    static const char *const kept[] = {"saves/%s/%.*s.sav", "states/%s/%.*s.state"}; // userland/c/nes.c
+    const retro_file_t *file = of;
+    const char *end = strrchr(file->name, '.');
+    int length = end ? end - file->name : strlen(file->name);
+    size_t root = snprintf(path, size, RG_STORAGE_ROOT "/");
+    return snprintf(path + root, size - root, kept[kind], file->app->short_name, length, file->name) < size - root &&
+           rg_storage_exists(path);
+}
+
 // What takes the card to know, read once for the game that is chosen.
 void list_look(tab_t *tab, const void *of)
 {
     const retro_file_t *file = of;
-    static const char *const kept[] = {"saves/%s/%.*s.sav", "states/%s/%.*s.state"}; // userland/c/nes.c
     char path[RG_PATH_MAX + 1];
 
     tab->about = NULL;
@@ -42,15 +53,7 @@ void list_look(tab_t *tab, const void *of)
         return;
     snprintf(path, sizeof(path), "%s/%s", file->folder, file->name);
     tab->about_size = rg_storage_stat(path).size;
-    tab->about_saved = false;
-    const char *end = strrchr(file->name, '.');
-    int length = end ? end - file->name : strlen(file->name);
-    for (size_t i = 0; i < RG_COUNT(kept); i++)
-    {
-        size_t root = snprintf(path, sizeof(path), RG_STORAGE_ROOT "/");
-        if (snprintf(path + root, sizeof(path) - root, kept[i], file->app->short_name, length, file->name) < sizeof(path) - root)
-            tab->about_saved |= rg_storage_exists(path);
-    }
+    tab->about_saved = list_saved(file, SAVED_BATTERY, path, sizeof(path)) || list_saved(file, SAVED_STATE, path, sizeof(path));
     tab->about = file;
 }
 
