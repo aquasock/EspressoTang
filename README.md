@@ -253,7 +253,7 @@ contacts of the battery and speaker connector; the upper two are the battery's.
 
 A cartridge's battery save is kept in `/sd/saves/nes` as the game's name with `.sav`, and one save
 state a game in `/sd/states/nes` with `.state`; TinyTang's files have the same contents. HOME with L
-saves the state and HOME with R loads it. `nes --resume GAME` goes on from the state: the BL616
+saves the state and HOME with R loads it; the picture then says "State Saved" or "State Loaded" for a second. `nes --resume GAME` goes on from the state: the BL616
 presses HOME and R, as a Bluetooth pad, until the player says that it has loaded it. The battery save comes out of the game only when it is
 left with HOME and -, not with RECONFIG. The BL616 holds both until EspressoOS is back, when `nes --saves`,
 started by way of `/etc/next`, puts them on the card, so switching the power off before that loses
