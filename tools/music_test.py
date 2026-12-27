@@ -18,7 +18,7 @@ import numpy as np
 
 import one_wire
 from launcher_test import BACK, CONFIG, DOWN, ENTER, GAME, LEFT, RIGHT, SETTINGS, UP
-from sound_test import RATE, Recording, check, find_capture, results, sound, tone
+from sound_test import RATE, Recording, check, find_capture, hold_picture, results, sound, tone
 
 MUSIC = "/sd/music"
 THIS_START = "/tmp/music"
@@ -36,6 +36,7 @@ def main():
     device = args.capture or find_capture()
     if not device:
         sys.exit("no HDMI capture device with sound")
+    hold_picture(device)
     ser = one_wire.open_port(timeout=0.02)
     sh = one_wire.Shell(ser)
     ser.write(b"\x15\r")

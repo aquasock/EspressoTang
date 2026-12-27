@@ -7,10 +7,12 @@
 Loads ELF first if given, else uses the kernel that is running. The sound is
 recorded with arecord from an HDMI capture device with sound on this PC, found by
 its name, "USB2 Video", unless told. Without one only what the board says is tested.
-Nobody should use the board meanwhile. The last lines are the verdicts. Under a
-minute. Needs numpy.
+Its picture is held open meanwhile, with ffmpeg. Nobody should use the board
+meanwhile. The last lines are the verdicts. Under a minute. Needs numpy.
 """
 import argparse
+import atexit
+import pathlib
 import re
 import subprocess
 import sys
@@ -33,6 +35,42 @@ def find_capture():
     said = subprocess.run(["arecord", "-l"], capture_output=True, text=True).stdout
     found = re.search(r"^card (\d+):.*USB2 Video", said, re.M)
     return found and f"hw:{found[1]},0"
+
+
+def picture_of(device):
+    """The /dev/video of the capture device whose sound is `device`, or None."""
+    card = re.match(r"(?:plug)?hw:(?:CARD=)?(\w+)", device)
+    if not card:
+        return None
+    name = f"card{card[1]}" if card[1].isdigit() else pathlib.Path("/proc/asound", card[1]).resolve().name
+    usb = pathlib.Path("/sys/class/sound", name, "device").resolve().parent
+    found = [node for node in usb.glob("*/video4linux/video*") if (node / "index").read_text().strip() == "0"]
+    return f"/dev/{found[0].name}" if found else None
+
+
+def hold_picture(device):
+    """Keep the capture device's picture open until this program ends: plugged in
+    again, one here gave no sound until its picture had been opened once (log 65)."""
+    picture = picture_of(device)
+    if not picture:
+        return
+    try:
+        # Not for ever, should this program be killed.
+        process = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "quiet", "-f", "v4l2", "-t", "600",
+                                    "-i", picture, "-f", "null", "-"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        print("no ffmpeg to hold the capture device's picture open", file=sys.stderr)
+        return
+
+    def end():
+        process.kill()              # it does not always end when asked to
+        process.wait()
+
+    atexit.register(end)
+    time.sleep(2)
+    if process.poll() is not None:
+        print(f"{picture} could not be held open: another program may have it", file=sys.stderr)
 
 
 class Recording:
@@ -82,6 +120,8 @@ def main():
     if args.kernel and one_wire.boot([args.kernel, "--run", "true"]):
         return 1
     device = args.capture or find_capture()
+    if device:
+        hold_picture(device)
     ser = one_wire.open_port(timeout=0.05)
     sh = one_wire.Shell(ser)
     ser.write(b"\x15\r")
