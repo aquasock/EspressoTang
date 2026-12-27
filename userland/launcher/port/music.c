@@ -92,6 +92,7 @@ void music_start(void)
     if (player || !music_on() || !choose_track(path, sizeof(path)) || (sound = sound_open()) < 0)
         return;
     music_volume(rg_settings_get_number(NS_GLOBAL, VOLUME_KEY, VOLUME_DEFAULT));
+    music_speaker(rg_settings_get_number(NS_GLOBAL, SPEAKER_KEY, SPEAKER_DEFAULT));
     // A program gets the standard files alone from the one that starts it
     char *const argv[] = {"play", "-s", "-l", path, NULL};
     if (dup2(0, console) != console)
@@ -122,6 +123,12 @@ void music_volume(int percent)
 {
     if (sound >= 0)
         sound_volume(sound, percent < 0 || percent > 100 ? VOLUME_DEFAULT : percent);
+}
+
+void music_speaker(int percent)
+{
+    if (sound >= 0)
+        sound_speaker(sound, percent < 0 || percent > 100 ? SPEAKER_DEFAULT : percent);
 }
 
 rg_gui_event_t music_cb(rg_gui_option_t *option, rg_gui_event_t event)

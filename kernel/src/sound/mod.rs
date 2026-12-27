@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! /dev/dsp: sound over HDMI, for one program at a time.
+//! /dev/dsp: sound for one program at a time, over HDMI, and with a core that has
+//! them on a Pmod I2S2 in PMOD0 and the dock's speaker.
 //!
 //! A program writes pairs of 16-bit samples, left first, at the rate it asked for.
 //! They wait here, a third of a second at most, and the timer's interrupt gives
@@ -26,7 +27,10 @@ const ID: *const u32 = BASE as *const u32;
 const CTRL: *mut u32 = (BASE + 0x04) as *mut u32;
 const STATUS: *const u32 = (BASE + 0x08) as *const u32;
 const DATA: *mut u32 = (BASE + 0x0c) as *mut u32;
+const SPEAKER: *mut u32 = (BASE + 0x1c) as *mut u32;
 const NAME: u32 = u32::from_be_bytes(*b"TNA1");
+/// With the pins, and the speaker's level.
+const WITH_SPEAKER: u32 = u32::from_be_bytes(*b"TNA2");
 const PLAY: u32 = 1;
 const EMPTY: u32 = 2;
 /// Pairs the unit holds.
@@ -47,6 +51,10 @@ const VOLUME: u32 = 0x5301;
 const FINISH: u32 = 0x5302;
 /// How often there was nothing to play, but for the start and the end.
 const GAPS: u32 = 0x5303;
+/// The speaker's level, in percent of the volume.
+const LEVEL: u32 = 0x5304;
+/// Until it is set: at its most it is loud and rough.
+const LEVEL_FIRST: u32 = 50;
 
 struct Stream {
     waiting: Vec<[i16; 2]>,
@@ -64,11 +72,20 @@ struct Stream {
 static STREAM: Mutex<Option<Stream>> = Mutex::new(None);
 
 fn present() -> bool {
-    unsafe { ptr::read_volatile(CORE) == WITH_SOUND && ptr::read_volatile(ID) == NAME }
+    unsafe { ptr::read_volatile(CORE) == WITH_SOUND && [NAME, WITH_SPEAKER].contains(&ptr::read_volatile(ID)) }
 }
 
 fn control(value: u32) {
     unsafe { ptr::write_volatile(CTRL, value) };
+}
+
+/// Without one there is nothing to set.
+fn speaker(percent: u32) {
+    unsafe {
+        if ptr::read_volatile(ID) == WITH_SPEAKER {
+            ptr::write_volatile(SPEAKER, convert::gain(percent) as u32);
+        }
+    }
 }
 
 /// Silence what the kernel before this one left.
@@ -176,6 +193,7 @@ impl Inode for SoundNode {
                 return Err(KError::Busy);
             }
             *there = Some(stream);
+            speaker(LEVEL_FIRST);
             unsize!(Arc::new(Sound) => dyn Inode)
         };
         Ok(Some(sound))
@@ -243,7 +261,11 @@ impl Inode for Sound {
                 with(|stream| stream.gain = convert::gain(arg as u32));
                 Ok(0)
             }
-            VOLUME => Err(KError::InvalidArgument),
+            LEVEL if arg <= 100 => {
+                speaker(arg as u32);
+                Ok(0)
+            }
+            VOLUME | LEVEL => Err(KError::InvalidArgument),
             FINISH => {
                 wait(|stream| {
                     (stream.room() >= 2 * convert::MOST).then(|| {

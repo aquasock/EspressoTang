@@ -41,7 +41,7 @@ void screen_close(struct screen *);
 // for 15 seconds.
 void screen_leave_black(struct screen *);
 
-// Sound over HDMI, for one program at a time: a file to write pairs of 16-bit
+// Sound over HDMI, a Pmod I2S2 and the speaker, for one program at a time: a file to write pairs of 16-bit
 // samples to, left first, which waits when a third of a second is ahead. Silent at
 // once when it is closed. -1 with errno set, EBUSY if another program has it.
 int sound_open(void);
@@ -50,6 +50,8 @@ int sound_open(void);
 #define SOUND_OWN_RATE 48828
 bool sound_rate(int sound, unsigned rate);
 bool sound_volume(int sound, unsigned percent);
+// The speaker's level, on top of the volume; 50 unless told.
+bool sound_speaker(int sound, unsigned percent);
 // Wait until all that was written is played.
 bool sound_finish(int sound);
 // How often it ran out while playing.

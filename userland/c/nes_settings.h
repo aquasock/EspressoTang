@@ -15,6 +15,8 @@
 #define ALL_SETTINGS "/sd/retro-go/config/global.json"
 #define VOLUME_KEY "Volume" // in the latter, as retro-go has it; percent
 #define VOLUME_DEFAULT 100
+#define SPEAKER_KEY "Speaker" // of the volume, for the speaker alone; not in the NES's games
+#define SPEAKER_DEFAULT 50
 #define NES_BUTTONS 8
 #define NES_PAD_BUTTONS 14
 #define NES_SHAPES 3
@@ -57,8 +59,33 @@ static inline const char *nes_text(const char *at, char *to, size_t size)
     return *at ? at + 1 : NULL;
 }
 
-// What one of the files says; `all` if it is the one for all programs.
-static inline void nes_settings_add(const char *json, bool all, uint8_t *to)
+// A number from 0 to 100 in the file for all programs.
+static inline int percent_setting(const char *json, const char *wanted, int otherwise)
+{
+    char key[32];
+    for (const char *at = json; (at = strchr(at, '"'));) {
+        if (!(at = nes_text(at + 1, key, sizeof key)))
+            break;
+        at += strspn(at, " \t\r\n");
+        if (*at != ':')
+            continue;
+        at++;
+        at += strspn(at, " \t\r\n");
+        if (*at == '"') {
+            if (!(at = nes_text(at + 1, key, sizeof key)))
+                break;
+        } else if (!strcmp(key, wanted)) {
+            char *end;
+            const long value = strtol(at, &end, 10);
+            if (end != at && value >= 0 && value <= 100)
+                otherwise = value;
+        }
+    }
+    return otherwise;
+}
+
+// What the file for the NES says.
+static inline void nes_settings_add(const char *json, uint8_t *to)
 {
     char key[32], text[32];
     for (const char *at = json; (at = strchr(at, '"'));) {
@@ -73,8 +100,6 @@ static inline void nes_settings_add(const char *json, bool all, uint8_t *to)
         if (*at == '"') {
             if (!(at = nes_text(at + 1, text, sizeof text)))
                 return;
-            if (all)
-                continue;
             if (!strcmp(key, "Shape"))
                 to[NES_SHAPE] = nes_find(nes_shapes, NES_SHAPES, text, to[NES_SHAPE]);
             else if (!strcmp(key, "Palette"))
@@ -85,11 +110,6 @@ static inline void nes_settings_add(const char *json, bool all, uint8_t *to)
                 if (button >= 0)
                     map[button] = nes_find(nes_pad_buttons, NES_PAD_BUTTONS, text, map[button]);
             }
-        } else if (all && !strcmp(key, VOLUME_KEY)) {
-            char *end;
-            const long volume = strtol(at, &end, 10);
-            if (end != at && volume >= 0 && volume <= 100)
-                to[NES_VOLUME] = volume;
         }
     }
 }
@@ -98,6 +118,6 @@ static inline void nes_settings_add(const char *json, bool all, uint8_t *to)
 static inline void nes_settings_read(const char *nes, const char *all, uint8_t *to)
 {
     memcpy(to, nes_defaults, NES_SETTINGS_SIZE);
-    nes_settings_add(nes, false, to);
-    nes_settings_add(all, true, to);
+    nes_settings_add(nes, to);
+    to[NES_VOLUME] = percent_setting(all, VOLUME_KEY, VOLUME_DEFAULT);
 }

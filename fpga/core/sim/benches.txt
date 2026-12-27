@@ -26,3 +26,8 @@ led_mut_full FAIL    -DMUTANT_FULL tb_exts_led.sv ../rtl/exts_led.sv
 led_mut_tear FAIL    -DMUTANT_TEAR tb_exts_led.sv ../rtl/exts_led.sv
 %synth       exts_led ../rtl/exts_led.sv
 led_gate     PASS    -DGATE tb_exts_led.sv @OUT@/exts_led_syn.v @CELLS_SIM@
+spk          PASS    tb_spk_out.sv ../rtl/spk_out.sv ../rtl/i2s_out.sv
+spk_mut_sign FAIL    -DMUTANT_SIGN tb_spk_out.sv ../rtl/spk_out.sv ../rtl/i2s_out.sv
+spk_mut_bit  FAIL    -DMUTANT_BIT tb_spk_out.sv ../rtl/spk_out.sv ../rtl/i2s_out.sv
+%synth       spk_out ../rtl/spk_out.sv
+spk_gate     PASS    -DGATE tb_spk_out.sv @OUT@/spk_out_syn.v ../rtl/i2s_out.sv @CELLS_SIM@

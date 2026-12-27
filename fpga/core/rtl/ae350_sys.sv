@@ -151,6 +151,11 @@ module ae350_sys #(
     // 1 when the audio unit is at its own 48 kHz-class rate, 0 at 44.1 kHz:
     // the HDMI transmitter needs it for clock regeneration and the infoframe.
     output wire          aud_rate_48k,
+    // the same sound in I2S: a DAC's MCLK, LRCK, SCLK and SDIN, and for the
+    // speaker's amplifier its data and whether it is on
+    output wire [3:0]    dac,
+    output wire          spk_din,
+    output wire          spk_on,
 
     // ddr3_perf's PCLK snapshot, for exts_perf
     input  wire [383:0]  perf_snap,
@@ -410,6 +415,8 @@ module ae350_sys #(
         .hresp(i2c_err),
         .scl_low(scl_low), .sda_low(sda_low), .scl_in(scl_in), .sda_in(sda_in)
     );
+    wire playing;
+    wire [8:0] speaker;
     i2s_out #(.DEPTH_BITS(13)) sound (
         .clk(bus_clk),
         .resetn(resetn),
@@ -426,7 +433,17 @@ module ae350_sys #(
         .audio_toggle(aud_toggle),
         .audio_left(aud_left),
         .audio_right(aud_right),
-        .audio_rate_48k(aud_rate_48k)
+        .audio_rate_48k(aud_rate_48k),
+        .mclk(dac[0]), .lrck(dac[1]), .sclk(dac[2]), .sdin(dac[3]),
+        .playing(playing), .speaker(speaker)
+    );
+    reg speaker_on = 1'b0;
+    always @(posedge bus_clk) speaker_on <= playing && speaker != 9'd0;
+    assign spk_on = speaker_on;
+    spk_out amplifier (
+        .clk(bus_clk), .resetn(resetn), .sclk(dac[2]), .lrck(dac[1]),
+        .toggle(aud_toggle), .left(aud_left), .right(aud_right),
+        .level(speaker), .sdin(spk_din)
     );
 
     exts_video video_regs (

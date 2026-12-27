@@ -13,6 +13,13 @@ module top (
     input wire sd_detect,
     inout wire i2c_scl,
     inout wire i2c_sda,
+    // I2S for a Pmod I2S2 in PMOD0, MCLK, LRCK, SCLK and SDIN, and for the dock's
+    // speaker amplifier
+    output wire [3:0] pmod0_dac,
+    output wire spk_bclk,
+    output wire spk_lrck,
+    output wire spk_din,
+    output wire spk_on,
     inout wire led_r,
     inout wire led_g,
     inout wire led_b,
@@ -1281,6 +1288,8 @@ module top (
     IOBUF led_red (.O(), .IO(led_r), .I(led_on[2]), .OEN(!led_drive));
     IOBUF led_green (.O(), .IO(led_g), .I(1'b1), .OEN(led_on[1] || !led_drive));
     IOBUF led_blue (.O(), .IO(led_b), .I(led_on[0]), .OEN(!led_drive));
+    assign spk_bclk = pmod0_dac[2];
+    assign spk_lrck = pmod0_dac[1];
     ae350_sys soc (
         .bus_clk(bus_clk), .core_clk(core_clk), .pll_locked(cpu_lock), .run(cpu_run),
         .uart_tx(soc_tx), .uart_rx(cpu_run ? uart_rx : 1'b1),
@@ -1302,6 +1311,7 @@ module top (
         .vid_mode8(vid_mode8), .vid_scale2(vid_scale2), .vid_pal_data(vid_pal_data),
         .aud_toggle(aud_toggle), .aud_left(aud_in_l), .aud_right(aud_in_r),
         .aud_rate_48k(aud_rate_48k),
+        .dac(pmod0_dac), .spk_din(spk_din), .spk_on(spk_on),
         .vid_pal_tog(vid_pal_tog), .vid_pal_ack(vid_pal_ack),
         .vid_late(vid_late), .perf_snap(perf_snap), .perf_snap_tog(perf_snap_tog));
     ahb_ddr3_pclk #(.AW(25)) xport (

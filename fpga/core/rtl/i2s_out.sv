@@ -43,9 +43,12 @@
 //          RATE says.  At 44,100 Hz the frame strobe that feeds the FIFO and
 //          the HDMI data islands follows the accumulator, so the serializer's
 //          word clock runs at its own rate and would need a fractional MCLK
-//          divider before the pins are wired to a DAC.  Nothing reads those
-//          pins on this board yet; HDMI is the only path.
+//          divider for a DAC on the pins to play right.
+//   0x01c  SPEAKER, read and write: bits 8:0 the speaker's level of 256, which
+//          is its most, for spk_out.  0, the reset value, is off.
 // Every transfer completes with no wait state.
+//
+// EspressoTang's change is SPEAKER, `playing` and the ID, which was "TNA1".
 //
 // TinyExult's one change to TinyNES's file (commit 7013393): the reset is
 // synchronous, where TinyNES's was asynchronous (always @(posedge clk or
@@ -57,7 +60,7 @@
 // asserted for 256 bus clocks and released synchronously, so a synchronous
 // reset takes it the same.
 module i2s_out #(
-    parameter [31:0] ID_VALUE = 32'h544e4131, // "TNA1"
+    parameter [31:0] ID_VALUE = 32'h544e4132, // "TNA2"
     parameter integer MCLK_DIV = 6,           // bus clocks per MCLK, even
     parameter integer DEPTH_BITS = 11         // 2048 sample pairs
 ) (
@@ -78,6 +81,11 @@ module i2s_out #(
     output reg         lrck,
     output reg         sclk,
     output reg         sdin,
+
+    // Playback is enabled, for an amplifier that can be shut down, and
+    // SPEAKER.
+    output wire        playing,
+    output reg  [8:0]  speaker,
 
     // The same stream, for the HDMI transmitter: the pair for the frame that
     // is starting, and a toggle that flips with it.  The pixel side detects
@@ -146,6 +154,7 @@ module i2s_out #(
     // pop looks at the level as it was two clocks ago.
     reg [DEPTH_BITS:0] level_d1 = 0, level_d2 = 0;
     reg enable = 1'b0;
+    assign playing = enable;
     reg [15:0] underruns = 16'd0;
     reg [31:0] frames = 32'd0, drops = 32'd0;
 
@@ -155,14 +164,15 @@ module i2s_out #(
     // ------------------------------------------------------------ bus
 
     reg ctrl_write = 1'b0, data_write = 1'b0;
-    reg rate_write = 1'b0;
+    reg rate_write = 1'b0, speaker_write = 1'b0;
     reg err2 = 1'b0;
 
     wire accept = hready_in && hsel && htrans[1];
     wire word = hsize == 3'd2 && haddr[1:0] == 2'b00;
     wire [9:0] reg_n = haddr[11:2];
-    wire readable = reg_n <= 10'd6 && reg_n != 10'd3;
-    wire writable = reg_n == 10'd1 || reg_n == 10'd3 || reg_n == 10'd6;
+    wire readable = reg_n <= 10'd7 && reg_n != 10'd3;
+    wire writable = reg_n == 10'd1 || reg_n == 10'd3 || reg_n == 10'd6 ||
+        reg_n == 10'd7;
     wire ok = word && (hwrite ? writable : readable);
 
     wire flush = ctrl_write && hwdata[1];
@@ -206,6 +216,8 @@ module i2s_out #(
             ctrl_write <= 1'b0;
             data_write <= 1'b0;
             rate_write <= 1'b0;
+            speaker_write <= 1'b0;
+            speaker <= 9'd0;
             rate_44k <= 1'b0;
             rate_acc <= 32'd0;
             frame_44k_q <= 1'b0;
@@ -274,6 +286,8 @@ module i2s_out #(
                 drops <= drops + 32'd1;
             if (ctrl_write)
                 enable <= hwdata[0];
+            if (speaker_write)
+                speaker <= hwdata[8] ? 9'd256 : hwdata[8:0];
 
             // The 44.1 kHz frame accumulator advances every bus clock.  A
             // write to RATE restarts it, so the first frame at the new rate is
@@ -291,6 +305,7 @@ module i2s_out #(
             ctrl_write <= accept && ok && hwrite && reg_n == 10'd1;
             data_write <= accept && ok && hwrite && reg_n == 10'd3;
             rate_write <= accept && ok && hwrite && reg_n == 10'd6;
+            speaker_write <= accept && ok && hwrite && reg_n == 10'd7;
             if (err2) begin
                 err2 <= 1'b0;
                 hready <= 1'b1;
@@ -309,6 +324,7 @@ module i2s_out #(
                         3'd4: hrdata <= frames;
                         3'd5: hrdata <= drops;
                         3'd6: hrdata <= {31'd0, rate_44k};
+                        3'd7: hrdata <= {23'd0, speaker_write ? (hwdata[8] ? 9'd256 : hwdata[8:0]) : speaker};
                         default: hrdata <= drops;
                     endcase
                 end

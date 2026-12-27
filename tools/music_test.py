@@ -111,7 +111,7 @@ def main():
         check("Mute is silent", heard()[0] == 0)
         keys(*[RIGHT] * 20)
         check("and back to full", abs(heard()[1] / 16384 - 1) < 0.05)
-        keys(DOWN, RIGHT)
+        keys(DOWN, DOWN, RIGHT)                                 # past Speaker
         check("Music off", heard()[0] == 0)
         keys(RIGHT)
         check("and on: the same track", heard()[0] == 440)
@@ -147,11 +147,11 @@ def main():
         keys(b"", wait=9)
         check("and it goes on after it", heard()[0] == 440)
 
-        keys(SETTINGS, DOWN, DOWN, ENTER, DOWN, RIGHT, BACK, BACK, wait=0.6)
+        keys(SETTINGS, DOWN, DOWN, ENTER, DOWN, DOWN, RIGHT, BACK, BACK, wait=0.6)
         stop()
         start()
         check("off stays off", heard()[0] == 0)
-        keys(SETTINGS, DOWN, DOWN, ENTER, DOWN, RIGHT, BACK, BACK, wait=0.6)
+        keys(SETTINGS, DOWN, DOWN, ENTER, DOWN, DOWN, RIGHT, BACK, BACK, wait=0.6)
         keys(SETTINGS, UP, wait=0.6)
         ser.write(ENTER)
         check("Quit", sh.finish(5)[0] == 0)

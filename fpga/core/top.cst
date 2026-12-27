@@ -187,3 +187,21 @@ IO_LOC  "led_g" V13;
 IO_PORT "led_g" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
 IO_LOC  "led_b" G11;
 IO_PORT "led_b" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+// Pmod I2S2's DAC in PMOD0, seated normally: MCLK, LRCK, SCLK, SDIN; and the dock's
+// MAX98357A (record BRD-017)
+IO_LOC  "pmod0_dac[0]" V18;
+IO_PORT "pmod0_dac[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "pmod0_dac[1]" G21;
+IO_PORT "pmod0_dac[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "pmod0_dac[2]" F18;
+IO_PORT "pmod0_dac[2]" IO_TYPE=LVCMOS33;
+IO_LOC  "pmod0_dac[3]" C22;
+IO_PORT "pmod0_dac[3]" IO_TYPE=LVCMOS33;
+IO_LOC  "spk_bclk" Y17;
+IO_PORT "spk_bclk" IO_TYPE=LVCMOS33;
+IO_LOC  "spk_lrck" AB17;
+IO_PORT "spk_lrck" IO_TYPE=LVCMOS33;
+IO_LOC  "spk_din" AA16;
+IO_PORT "spk_din" IO_TYPE=LVCMOS33;
+IO_LOC  "spk_on" Y14;
+IO_PORT "spk_on" IO_TYPE=LVCMOS33;

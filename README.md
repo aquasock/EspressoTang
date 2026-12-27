@@ -56,7 +56,8 @@ unpacks them into `/bin`. It needs Rust's stable toolchain and Python 3.
 
 `fpga/core/build.sh build/core/a1 1 2 3 4 5 6 7 8 9 10 11 12` builds the FPGA
 core, one placement for each seed, in about an hour. It needs TinyVCMI and
-Tang-Build beside this repository. Use a seed reported as PASS; with seeds 1 to 12 that was seed 8.
+Tang-Build beside this repository. Use a seed reported as PASS; it may take more than twelve, or
+`REUSE_FROM` and `REUSE_ARGS` on a seed that failed only by a few short video paths (record FPG-001).
 
 The board runs from either USB-C port. The power port's data lines go to the
 FPGA; the OTG port's go to the BL616. What the BL616 runs depends on the power
@@ -211,10 +212,12 @@ A program can have the screen instead of the console by opening `/dev/fb`, one a
 directly. The console gets the screen back when the program ends, however it ends, with
 what was said meanwhile. `fbtest` shows a test picture until HOME or Ctrl-C.
 
-`play FILE.wav` plays a WAV file of 16 or 24 bits over HDMI, as loud as Settings, Audio in the launcher
+`play FILE.wav` plays a WAV file of 16 or 24 bits, as loud as Settings, Audio in the launcher
 has it, or `-v PERCENT`; with `-l` over and over without a gap; `play -t HZ` a tone. A program writes pairs of 16-bit samples to `/dev/dsp`,
 one program at a time, and sets the rate and volume by ioctl: `userland/c/espresso.h` has it for C.
-The board's speaker and a Pmod I2S2 play only in NES games so far.
+It comes from HDMI, from a Pmod I2S2 in PMOD0 and, left and right mixed, from the board's speaker. The speaker has a level
+of its own on top of the volume, Speaker in Settings, Audio, 50% unless changed and off at 0; it does not apply inside NES games.
+The speaker and the I2S2 need the core of log 64 or later in the FPGA's flash.
 
 Programs in C are in `userland/c`, a file each, and get newlib from the RISC-V GCC in
 the Tang-Build checkout beside this one; `espresso.h` has the screen, the gamepads and the

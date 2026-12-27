@@ -61,25 +61,38 @@ static rg_gui_event_t open_video(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
+// A number from 0 to 100 for all programs, in steps of 5; `heard` sets the music's.
+static rg_gui_event_t percent(rg_gui_option_t *option, rg_gui_event_t event, const char *key,
+                              int otherwise, const char *none, void (*heard)(int))
+{
+    int value = rg_settings_get_number(NS_GLOBAL, key, otherwise);
+    if (value < 0 || value > 100)
+        value = otherwise;
+    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT)
+    {
+        value += event == RG_DIALOG_NEXT ? 5 : -5;
+        value = RG_MIN(RG_MAX(value, 0), 100);
+        rg_settings_set_number(NS_GLOBAL, key, value);
+        heard(value);
+        return RG_DIALOG_REDRAW;
+    }
+    if (value)
+        sprintf(option->value, "%d%%", value);
+    else
+        strcpy(option->value, none);
+    return RG_DIALOG_VOID;
+}
+
 // For the music and every emulator, each of which reads it for itself as it starts.
 static rg_gui_event_t volume_cb(rg_gui_option_t *option, rg_gui_event_t event)
 {
-    int volume = rg_settings_get_number(NS_GLOBAL, VOLUME_KEY, VOLUME_DEFAULT);
-    if (volume < 0 || volume > 100)
-        volume = VOLUME_DEFAULT;
-    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT)
-    {
-        volume += event == RG_DIALOG_NEXT ? 5 : -5;
-        volume = RG_MIN(RG_MAX(volume, 0), 100);
-        rg_settings_set_number(NS_GLOBAL, VOLUME_KEY, volume);
-        music_volume(volume);
-        return RG_DIALOG_REDRAW;
-    }
-    if (volume)
-        sprintf(option->value, "%d%%", volume);
-    else
-        strcpy(option->value, _("Mute"));
-    return RG_DIALOG_VOID;
+    return percent(option, event, VOLUME_KEY, VOLUME_DEFAULT, _("Mute"), &music_volume);
+}
+
+// The speaker's own level, on top of it. TinyNES's core has none.
+static rg_gui_event_t speaker_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    return percent(option, event, SPEAKER_KEY, SPEAKER_DEFAULT, _("Off"), &music_speaker);
 }
 
 static rg_gui_event_t open_audio(rg_gui_option_t *option, rg_gui_event_t event)
@@ -88,6 +101,7 @@ static rg_gui_event_t open_audio(rg_gui_option_t *option, rg_gui_event_t event)
         return RG_DIALOG_VOID;
     const rg_gui_option_t options[] = {
         {0, _("Volume"), "-", RG_DIALOG_FLAG_NORMAL, &volume_cb},
+        {0, _("Speaker"), "-", RG_DIALOG_FLAG_NORMAL, &speaker_cb},
         {0, _("Music"),  "-", RG_DIALOG_FLAG_NORMAL, &music_cb},
         {0, _("About the music"), NULL, RG_DIALOG_FLAG_NORMAL, &music_about_cb},
         RG_DIALOG_END,

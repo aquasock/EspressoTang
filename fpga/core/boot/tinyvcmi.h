@@ -112,7 +112,7 @@
 #define TV_AUDIO_FRAMES  TV_AUDIO_REG(0x10) /* read: frames sent since reset */
 #define TV_AUDIO_DROPS   TV_AUDIO_REG(0x14) /* read: writes to a full FIFO */
 #define TV_AUDIO_RATE    TV_AUDIO_REG(0x18) /* bit 0: 0 = 48,828 Hz, 1 = 44,100 */
-#define TV_AUDIO_ID_VALUE 0x544e4131u /* "TNA1" */
+#define TV_AUDIO_ID_VALUE 0x544e4132u /* "TNA2" */
 #define TV_AUDIO_ENABLE   0x1u
 #define TV_AUDIO_FLUSH    0x2u
 #define TV_AUDIO_LEVEL(s) ((s) & 0x3fffu) /* 14 bits: the depth is 8192 pairs */
