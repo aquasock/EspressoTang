@@ -11,8 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define NES_SETTINGS "/sd/retro-go/config/nes.json"
-#define ALL_SETTINGS "/sd/retro-go/config/global.json"
+#define NES_SETTINGS "/etc/launcher/nes.json"
+#define ALL_SETTINGS "/etc/launcher/global.json"
 #define VOLUME_KEY "Volume" // in the latter, as retro-go has it; percent
 #define VOLUME_DEFAULT 100
 #define NES_BUTTONS 8

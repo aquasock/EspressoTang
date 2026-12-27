@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Make the launcher's music from the album "A Bag of Chips [Vol.3]" by Zane Little,
 # as downloaded in FLAC and unpacked: its loops, as WAV files of 16 bits, and
-# credits.txt, which the launcher shows. All of it goes to /sd/music. Needs ffmpeg.
+# credits.txt, which the launcher shows. All of it goes to /sd/launcher_media/music. Needs ffmpeg.
 #
 #     tools/music_files.sh ALBUM OUT
 set -euo pipefail

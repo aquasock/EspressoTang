@@ -26,8 +26,8 @@
 static const struct {
     const char *name, *called, *folder, *ending;
 } kinds[] = {
-    { "battery", "battery save", "/sd/saves/nes", ".sav" },
-    { "state", "save state", "/sd/states/nes", ".state" },
+    { "battery", "battery save", "/sd/media/saves/nes", ".sav" },
+    { "state", "save state", "/sd/media/states/nes", ".state" },
 };
 enum { BATTERY, STATE, KINDS };
 

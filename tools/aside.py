@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Put the user's directories on the card aside for a test, and back after it.
 
-    with aside.Aside(sh, ["/sd/retro-go/config"], ["rm -f /sd/test.nes"]):
+    with aside.Aside(sh, ["/etc/launcher"], ["rm -f /sd/test.nes"]):
 
 They are back however the test ends. This process does it if it can; if it is
 killed, a second one does, which waits for that in a session of its own and says

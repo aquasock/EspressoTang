@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// The music behind the launcher: one track of /sd/music, over and over until the
-// board is started again, and then the next one. A game is not such a start.
+// The music behind the launcher: one track of /sd/launcher_media/music, over
+// and over until the board is started again, and then the next one. A game is not
+// such a start.
 // `play` plays it, on the sound that is opened here, so that the volume can be set.
 #include <rg_system.h>
 #include <dirent.h>
@@ -12,7 +13,7 @@
 #include <unistd.h>
 #include "music.h"
 
-#define TRACKS RG_STORAGE_ROOT "/music"
+#define TRACKS RG_BASE_PATH_MUSIC
 #define THIS_START "/tmp/music" // the track, in memory: gone when the board is started
 #define NS_MUSIC "music"
 

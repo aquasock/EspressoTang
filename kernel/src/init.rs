@@ -101,7 +101,7 @@ fn take_next() -> Option<String> {
 /// The launcher's "Autostart", in its settings, which are JSON. What
 /// cannot be read is no.
 fn launcher_wanted() -> bool {
-    const SETTINGS: &str = "/sd/retro-go/config/launcher.json";
+    const SETTINGS: &str = "/etc/launcher/launcher.json";
     const KEY: &str = "\"StartWithBoard\"";
     let Ok(fd) = vfs::open(SETTINGS, OpenFlags::RDONLY) else { return false };
     let mut text = alloc::vec![0; 4096];

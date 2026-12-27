@@ -5,7 +5,7 @@
     tools/music_test.py [--kernel ELF] [--capture hw:CARD,0]
 
 As tools/sound_test.py, whose recorder it uses and needs. The tracks are two tones
-that it makes; what is in /sd/music and the launcher's settings are put aside
+that it makes; what is in /sd/launcher_media/music and the launcher's settings are put aside
 meanwhile and back at the end. Nobody should use the board. About a minute.
 """
 import argparse
@@ -20,7 +20,7 @@ import one_wire
 from launcher_test import BACK, CONFIG, DOWN, ENTER, GAME, LEFT, RIGHT, SETTINGS, UP
 from sound_test import RATE, Recording, check, find_capture, hold_picture, results, sound, tone
 
-MUSIC = "/sd/music"
+MUSIC = "/sd/launcher_media/music"
 THIS_START = "/tmp/music"
 # Of the tones, 50 ms long, so that it is heard whether their ends join.
 TONES = {"a tone.wav": 440, "B tone.wav": 700}

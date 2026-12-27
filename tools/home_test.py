@@ -46,10 +46,10 @@ def main():
                 results.append((f"{what}: {command}", bool(ok), f"status {status}, {took:.1f} s: {text[-250:]!r}"))
             sh.run("sync")
 
-    keep, settings = "/sd/test/keep", "/sd/retro-go/config/launcher.json"
+    keep, settings = "/sd/test/keep", "/sd/etc/launcher/launcher.json"
     try:
         started("put aside",                    # the user's settings, which may have the launcher first
-                (f"mkdir -p /sd/retro-go/config; test -e {settings}.kept || mv {settings} {settings}.kept", None, ""),
+                (f"mkdir -p /sd/etc/launcher; test -e {settings}.kept || mv {settings} {settings}.kept", None, ""),
                 launcher=None)
         started("fresh",
                 ("grep /sd /proc/mounts", True, "/sd fat32"),

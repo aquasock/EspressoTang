@@ -483,21 +483,37 @@ index ae8dd68..214553e 100644
  
  bool rg_storage_mkdir(const char *dir)
 diff --git a/components/retro-go/rg_storage.h b/components/retro-go/rg_storage.h
-index 79c534c..e54457e 100644
+index 79c534c..1461d92 100644
 --- a/components/retro-go/rg_storage.h
 +++ b/components/retro-go/rg_storage.h
-@@ -11,7 +11,11 @@
- #define RG_BASE_PATH_CONFIG RG_BASE_PATH "/config"
- #define RG_BASE_PATH_COVERS RG_STORAGE_ROOT "/romart"
- #define RG_BASE_PATH_MUSIC  RG_STORAGE_ROOT "/music"
+@@ -5,6 +5,19 @@
+ #include <stdint.h>
+ #include <time.h>
+ 
 +#ifdef RG_TARGET_ESPRESSO
++// The settings are where all are, on the card; the cache is in memory
++#define RG_BASE_PATH        "/etc/launcher"
++#define RG_BASE_PATH_BIOS   RG_STORAGE_ROOT "/media/bios"
++#define RG_BASE_PATH_CACHE  "/tmp/launcher"
++#define RG_BASE_PATH_CONFIG RG_BASE_PATH
++#define RG_BASE_PATH_COVERS RG_STORAGE_ROOT "/launcher_media/artwork"
++#define RG_BASE_PATH_MUSIC  RG_STORAGE_ROOT "/launcher_media/music"
 +#define RG_BASE_PATH_ROMS   RG_STORAGE_ROOT "/media"
++#define RG_BASE_PATH_SAVES  RG_STORAGE_ROOT "/media/saves"
++#define RG_BASE_PATH_THEMES RG_BASE_PATH "/themes"
++#define RG_BASE_PATH_BORDERS RG_BASE_PATH "/borders"
 +#else
- #define RG_BASE_PATH_ROMS   RG_STORAGE_ROOT "/roms"
-+#endif
+ #define RG_BASE_PATH        RG_STORAGE_ROOT "/retro-go"
+ #define RG_BASE_PATH_BIOS   RG_BASE_PATH "/bios"
+ #define RG_BASE_PATH_CACHE  RG_BASE_PATH "/cache"
+@@ -15,6 +28,7 @@
  #define RG_BASE_PATH_SAVES  RG_BASE_PATH "/saves"
  #define RG_BASE_PATH_THEMES RG_BASE_PATH "/themes"
  #define RG_BASE_PATH_BORDERS RG_BASE_PATH "/borders"
++#endif
+ 
+ typedef struct
+ {
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
 index 9f077a6..65ce2e4 100644
 --- a/components/retro-go/rg_system.c

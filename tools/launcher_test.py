@@ -20,7 +20,7 @@ import aside
 import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
-CONFIG = "/sd/retro-go/config"
+CONFIG = "/etc/launcher"
 UP, DOWN, RIGHT, LEFT, ENTER, BACK, SETTINGS, X = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"\r", b"\x1b", b"m", b"x"
 
 results = []

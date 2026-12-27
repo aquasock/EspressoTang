@@ -227,20 +227,20 @@ under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick o
 `launcher` is [retro-go](https://github.com/ducalex/retro-go)'s, for choosing a game with a
 gamepad: a tab for each system there is a program for, favourites and what was played
 last. Games go into `/sd/media/nes`, in folders if you like, and may be zipped; a cover is a
-PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size. Choosing
+PNG in `/sd/launcher_media/artwork/nes` of the same name, shown up to 320x252 at twice its size. Choosing
 one runs `nes GAME`, and after the game the launcher comes back at the same place. Resume game
 goes on from the game's save state, and Delete save erases its battery save but not that state;
 each can be chosen only if there is one. Its
-settings and lists are in `/sd/retro-go/config`, the settings as retro-go's JSON: `global.json` has
+settings and lists are in `/etc/launcher`, the settings as retro-go's JSON: `global.json` has
 what is one for all programs and `launcher.json` the launcher's own. Settings, on HOME, has the
 menus. With "Autostart", in General there,
 the board starts with the launcher, and Quit in Settings, or Ctrl-C at the console, leads to the shell.
 Reset settings, in General too, asks, erases all the settings, those of the NES's games with them, and starts the launcher
 again; the favourites, what was played last and the saves stay.
 
-Behind the launcher plays one of the WAV files in `/sd/music`, over and over until the board is started
+Behind the launcher plays one of the WAV files in `/sd/launcher_media/music`, over and over until the board is started
 again, and then the next by name; after a game it is the same one, from its beginning. Music in Settings, Audio, turns it
-off, and About the music shows `/sd/music/credits.txt`. The music is not part of this repository.
+off, and About the music shows `/sd/launcher_media/music/credits.txt`. The music is not part of this repository.
 `tools/music_files.sh` makes both from the album
 [A Bag of Chips \[Vol.3\]](https://zanelittle.bandcamp.com/album/a-bag-of-chips-vol-3) by Zane Little, which is under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
@@ -266,8 +266,8 @@ last game ended. It needs the wired pad, and the board started on a wall supply.
 HDMI, from a Pmod I2S2 in PMOD0, the socket nearer the USB-A ports, and from a speaker on the lower two
 contacts of the battery and speaker connector; the upper two are the battery's.
 
-A cartridge's battery save is kept in `/sd/saves/nes` as the game's name with `.sav`, and one save
-state a game in `/sd/states/nes` with `.state`; TinyTang's files have the same contents. HOME with L
+A cartridge's battery save is kept in `/sd/media/saves/nes` as the game's name with `.sav`, and one save
+state a game in `/sd/media/states/nes` with `.state`; TinyTang's files have the same contents. HOME with L
 saves the state and HOME with R loads it; the picture then says "State Saved" or "State Loaded" for a second. `nes --resume GAME` goes on from the state: the BL616
 presses HOME and R, as a Bluetooth pad, until the player says that it has loaded it. The battery save comes out of the game only when it is
 left with HOME and -, not with RECONFIG. The BL616 holds both until EspressoOS is back, when `nes --saves`,
@@ -280,7 +280,7 @@ The volume, down to Mute, is under Audio in the launcher's Settings and is for e
 which button of the pad is which of the NES's, for each player; a button picked that is in use
 changes places with the other. The left stick always steers, and HOME's combinations stay; L or R
 with a job of its own does that as well when it is pressed with HOME.
-They are in `/sd/retro-go/config/nes.json`, `nes` reads both files for every game, and what is not there or
+They are in `/etc/launcher/nes.json`, `nes` reads both files for every game, and what is not there or
 makes no sense is as TinyNES has it. A change is for the next game started.
 
 From a TinyNES checkout beside this one, the files are made with
