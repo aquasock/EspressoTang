@@ -10,9 +10,9 @@
 
 #define LINE 14                 // a letter's 10, one over and under it, and two between
 #define GAMES_LEFT 20
-#define GAMES_TOP 88
+#define GAMES_TOP 93            // 16 lines, in the middle of the dark part, 90 to 320
 #define GAMES_WIDTH 310
-#define GAMES_BOTTOM 330
+#define GAMES_BOTTOM 317
 #define COVER_LEFT 350          // the panel's inside
 #define COVER_TOP 10
 #define COVER_WIDTH 280
