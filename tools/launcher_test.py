@@ -151,17 +151,19 @@ def main():
 
         start()
         keys(SETTINGS, DOWN, DOWN, DOWN, DOWN, ENTER, RIGHT, wait=0.6)     # NES: Aspect ratio
-        keys(DOWN, ENTER, DOWN, ENTER, DOWN, LEFT, wait=0.6)     # Palette, from its list; Volume
+        keys(DOWN, ENTER, DOWN, ENTER, wait=0.6)     # Palette, from its list
         keys(DOWN, ENTER, ENTER, DOWN, ENTER, wait=0.6)             # player 1's A and B change places
         keys(DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, BACK, wait=0.6)  # and its Select is A, which no other has
         keys(DOWN, ENTER, ENTER, DOWN, ENTER, UP, ENTER, wait=0.6)  # player 2's too, then Defaults
-        keys(BACK, BACK, BACK, wait=0.8)
+        keys(BACK, BACK, UP, UP, ENTER, LEFT, BACK, BACK, wait=0.8)     # Audio: Volume
         ser.write(b"\x03")
         sh.finish(5)
         text = sh.run(f"cat {CONFIG}/nes.json")[1]
         check("the NES's settings are kept", dict(re.findall(r'"([\w.]+)":\s*"?([^",\r\n]+)', text)) == {
-            "Shape": "1:1", "Palette": "asqrealc", "Volume": "95", "Pad1.A": "Y", "Pad1.B": "B",
+            "Shape": "1:1", "Palette": "asqrealc", "Pad1.A": "Y", "Pad1.B": "B",
             "Pad1.Select": "A"}, text)
+        text = sh.run(f"cat {CONFIG}/global.json")[1]
+        check("the volume is kept for all programs", re.search(r'"Volume":\s*95\b', text), text)
 
         before = used()
         for _ in range(2):

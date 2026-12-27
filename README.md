@@ -256,11 +256,12 @@ started by way of `/etc/next`, puts them on the card, so switching the power off
 them. If they cannot be written it says so, and `nes --saves` tries again, until the next game. A
 battery save of the wrong size for its game stops the game from starting, so that it is not replaced.
 
-NES in the launcher's Settings has the aspect ratio, one of 24 palettes, the volume, down to Mute, and
+The volume, down to Mute, is under Audio in the launcher's Settings and is for every emulator: "Volume" in
+`global.json`, in percent, 100 if it is not there. NES has the aspect ratio, one of 24 palettes and
 which button of the pad is which of the NES's, for each player; a button picked that is in use
 changes places with the other. The left stick always steers, and HOME's combinations stay; L or R
 with a job of its own does that as well when it is pressed with HOME.
-They are in `/sd/retro-go/config/nes.json`, `nes` reads them for every game, and what is not there or
+They are in `/sd/retro-go/config/nes.json`, `nes` reads both files for every game, and what is not there or
 makes no sense is as TinyNES has it. A change is for the next game started.
 
 From a TinyNES checkout beside this one, the files are made with

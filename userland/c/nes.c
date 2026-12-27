@@ -282,11 +282,13 @@ int main(int argc, char **argv)
     if (resume && paths[STATE][0] == '-')
         return fail(argv[1], "it has no save state to resume");
 
-    static char json[4096], settings[2 * NES_SETTINGS_SIZE + 1];
+    static char json[2][4096], settings[2 * NES_SETTINGS_SIZE + 1];
     uint8_t bytes[NES_SETTINGS_SIZE];
-    const long length = read_file(NES_SETTINGS, json, sizeof json - 1);
-    json[length > 0 ? length : 0] = 0;
-    nes_settings_read(json, bytes);
+    for (int i = 0; i < 2; i++) {
+        const long length = read_file(i ? ALL_SETTINGS : NES_SETTINGS, json[i], sizeof json[i] - 1);
+        json[i][length > 0 ? length : 0] = 0;
+    }
+    nes_settings_read(json[0], json[1], bytes);
     for (int i = 0; i < NES_SETTINGS_SIZE; i++)
         sprintf(settings + 2 * i, "%02x", bytes[i]);
 

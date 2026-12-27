@@ -60,6 +60,37 @@ static rg_gui_event_t open_video(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
+// For every emulator; each program reads it for itself as it starts.
+static rg_gui_event_t volume_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    int volume = rg_settings_get_number(NS_GLOBAL, VOLUME_KEY, VOLUME_DEFAULT);
+    if (volume < 0 || volume > 100)
+        volume = VOLUME_DEFAULT;
+    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT)
+    {
+        volume += event == RG_DIALOG_NEXT ? 5 : -5;
+        rg_settings_set_number(NS_GLOBAL, VOLUME_KEY, RG_MIN(RG_MAX(volume, 0), 100));
+        return RG_DIALOG_REDRAW;
+    }
+    if (volume)
+        sprintf(option->value, "%d%%", volume);
+    else
+        strcpy(option->value, _("Mute"));
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t open_audio(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event != RG_DIALOG_ENTER)
+        return RG_DIALOG_VOID;
+    const rg_gui_option_t options[] = {
+        {0, _("Volume"), "-", RG_DIALOG_FLAG_NORMAL, &volume_cb},
+        RG_DIALOG_END,
+    };
+    rg_gui_dialog(option->label, options, 0);
+    return RG_DIALOG_REDRAW;
+}
+
 // What `nes` reads for each game; what is as TinyNES has it is not written.
 #define NES "nes"
 
@@ -105,24 +136,6 @@ static rg_gui_event_t shape_cb(rg_gui_option_t *option, rg_gui_event_t event)
 static rg_gui_event_t palette_cb(rg_gui_option_t *option, rg_gui_event_t event)
 {
     return choose(option, event, "Palette", nes_palettes, NES_PALETTES, nes_defaults[NES_PALETTE]);
-}
-
-static rg_gui_event_t volume_cb(rg_gui_option_t *option, rg_gui_event_t event)
-{
-    int volume = rg_settings_get_number(NES, "Volume", nes_defaults[NES_VOLUME]);
-    if (volume < 0 || volume > 100)
-        volume = nes_defaults[NES_VOLUME];
-    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT)
-    {
-        volume += event == RG_DIALOG_NEXT ? 5 : -5;
-        rg_settings_set_number(NES, "Volume", RG_MIN(RG_MAX(volume, 0), 100));
-        return RG_DIALOG_REDRAW;
-    }
-    if (volume)
-        sprintf(option->value, "%d%%", volume);
-    else
-        strcpy(option->value, _("Mute"));
-    return RG_DIALOG_VOID;
 }
 
 // A button's arg is its place in the player's settings.
@@ -192,7 +205,6 @@ static rg_gui_event_t open_nes(rg_gui_option_t *option, rg_gui_event_t event)
     const rg_gui_option_t options[] = {
         {0, _("Aspect ratio"),      "-", RG_DIALOG_FLAG_NORMAL, &shape_cb},
         {0, _("Palette"),           "-", RG_DIALOG_FLAG_NORMAL, &palette_cb},
-        {0, _("Volume"),            "-", RG_DIALOG_FLAG_NORMAL, &volume_cb},
         {0, _("Player 1 buttons"), NULL, RG_DIALOG_FLAG_NORMAL, &open_buttons},
         {NES_BUTTONS, _("Player 2 buttons"), NULL, RG_DIALOG_FLAG_NORMAL, &open_buttons},
         RG_DIALOG_END,
@@ -216,7 +228,7 @@ void settings_menu(void)
     const rg_gui_option_t options[] = {
         {0, _("General"), NULL, RG_DIALOG_FLAG_NORMAL, &open_general},
         {0, _("Video"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_video},
-        {0, _("Audio"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
+        {0, _("Audio"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_audio},
         {0, _("Input"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("NES"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_nes},
         {0, _("SNES"),    NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},

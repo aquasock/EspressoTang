@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run what `nes` makes of the launcher's nes.json, userland/c/nes_settings.h, on the PC.
+"""Run what `nes` makes of the launcher's nes.json and global.json, userland/c/nes_settings.h, on the PC.
 
     tests/nes/run.py
 """
@@ -16,22 +16,26 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 HEADER = ROOT + "/userland/c/nes_settings.h"
 PALETTES = ROOT + "/../TinyNES/tools/gen_fceumm_palettes.py"
 PLAYER = ROOT + "/../TinyNES/firmware/apps/nes_bench/main.cpp"
-# Files, each with its length before it, to 20 bytes each.
+# Pairs of files, each with its length before it, to 20 bytes a pair.
 HOST = """
 #include <stdio.h>
 #include "nes_settings.h"
 int main(void)
 {
     unsigned size;
-    while (fread(&size, 4, 1, stdin) == 1) {
-        char *json = malloc(size + 1);
+    char *json[2];
+    for (int i = 0; fread(&size, 4, 1, stdin) == 1; i ^= 1) {
         uint8_t to[NES_SETTINGS_SIZE];
-        if (fread(json, 1, size, stdin) != size)
+        json[i] = malloc(size + 1);
+        if (fread(json[i], 1, size, stdin) != size)
             return 1;
-        json[size] = 0;
-        nes_settings_read(json, to);
+        json[i][size] = 0;
+        if (!i)
+            continue;
+        nes_settings_read(json[0], json[1], to);
         fwrite(to, 1, sizeof to, stdout);
-        free(json);
+        free(json[0]);
+        free(json[1]);
     }
     return 0;
 }
@@ -55,9 +59,9 @@ def main():
     else:
         print("the names not compared: no TinyNES beside this repository")
 
-    rng, cases = random.Random(5), []       # (what, file, the bytes)
+    rng, cases = random.Random(5), []       # (what, nes.json, global.json, the bytes)
     for text in ("", "{}", "\0", "null", "[]", '"', '{"', '{"Volume', '{"Volume"', '{"Volume":', '{"Shape": "', '"\\', "\x7fELF\1\1\1"):
-        cases.append((repr(text), text.encode(), DEFAULTS))
+        cases.append((repr(text), text.encode(), text.encode(), DEFAULTS))
     for _ in range(500):
         value, want = {}, bytearray(DEFAULTS)
         for pad in (0, 1):
@@ -69,33 +73,39 @@ def main():
             if rng.random() < .7:
                 want[at] = rng.randrange(len(name))
                 value[key] = name[want[at]]
+        # Each file with what counts only in the other, too.
+        value["Volume"] = rng.randrange(101)
+        every = {"Shape": rng.choice(SHAPES), "Palette": rng.choice(names), "Pad1.A": "X", "Clock": 1, "Timezone": "Volume"}
         if rng.random() < .7:
-            want[18] = value["Volume"] = rng.randrange(101)
+            want[18] = every["Volume"] = rng.randrange(101)
         if rng.random() < .7:
             value["Mute"] = rng.random() < .5       # a launcher before log 53 wrote it
         value["Other"] = rng.choice(["Volume", 'a "Mute": true', "\\", 7, None, [1, "Volume"]])
-        items = list(value.items())
-        rng.shuffle(items)
-        cases.append((str(items), json.dumps(dict(items), indent=rng.choice([None, "\t"])).encode() + b"\0", bytes(want)))
+        files = []
+        for each in (value, every):
+            items = list(each.items())
+            rng.shuffle(items)
+            files.append(json.dumps(dict(items), indent=rng.choice([None, "\t"])).encode() + b"\0")
+        cases.append((str(files), *files, bytes(want)))
     for key, value in (("Volume", 101), ("Volume", -1), ("Volume", "50"), ("Volume", None), ("Mute", 0), ("Mute", "true"), ("Shape", "16:9"),
                        ("Shape", 2), ("Palette", "x" * 99), ("Pad1.A", "HOME"), ("Pad3.A", "Y"), ("Pad1.X", "Y"), ("Pad1", "Y"), ("Pad2.", "Y")):
-        cases.append((f"{key} {value}", json.dumps({key: value}).encode(), DEFAULTS))
-    whole = cases[20][1]
-    cut = [("cut", whole[:n], None) for n in range(len(whole))] + [("junk", rng.randbytes(rng.randrange(300)), None) for _ in range(500)]
+        cases.append((f"{key} {value}", json.dumps({key: value}).encode(), json.dumps({key: value}).encode(), DEFAULTS))
+    whole, every = cases[20][1:3]
+    cut = [("cut", whole[:n], every[:n], None) for n in range(len(whole))] + [("junk", rng.randbytes(rng.randrange(300)), rng.randbytes(rng.randrange(300)), None) for _ in range(500)]
 
     with tempfile.TemporaryDirectory() as folder:
         open(folder + "/host.c", "w").write(HOST)
         subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                         "-I", ROOT + "/userland/c", folder + "/host.c", "-o", folder + "/host"], check=True)
-        ran = subprocess.run([folder + "/host"], input=b"".join(len(c[1]).to_bytes(4, "little") + c[1] for c in cases + cut), capture_output=True)
+        ran = subprocess.run([folder + "/host"], input=b"".join(len(f).to_bytes(4, "little") + f for c in cases + cut for f in c[1:3]), capture_output=True)
     if ran.returncode or len(ran.stdout) != 20 * len(cases + cut):
         return print("FAIL:", ran.stderr.decode()) or 1
-    for i, (what, _, want) in enumerate(cases + cut):
+    for i, (what, _, _, want) in enumerate(cases + cut):
         got = ran.stdout[20 * i:20 * i + 20]
         sound = all(b < len(PAD) for b in got[:16]) and got[16] < 3 and got[17] < len(names) and got[18] <= 100 and got[19] == 0
         if not sound or want is not None and got != want:
             return print(f"FAIL: {what}: {got.hex()}, not {want and want.hex()}") or 1
-    print(f"PASS: {len(cases + cut)} files")
+    print(f"PASS: {len(cases + cut)} pairs of files")
     return 0
 
 

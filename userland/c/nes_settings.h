@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The settings of the NES's games, in a file that the launcher writes (its
-// port/settings.c) and `nes` reads for each game. TinyNES's player takes them as 20
+// The settings of the NES's games, in files that the launcher writes (its
+// port/settings.c) and `nes` reads for each game: its own, and for the volume the one
+// for all programs. TinyNES's player takes them as 20
 // bytes, its HostSettings: for each button of the NES which one of the pad it is, for
 // both pads, then the picture's shape and palette, the volume in percent, and mute,
 // which stays off: a volume of 0 is silent.
@@ -11,6 +12,9 @@
 #include <string.h>
 
 #define NES_SETTINGS "/sd/retro-go/config/nes.json"
+#define ALL_SETTINGS "/sd/retro-go/config/global.json"
+#define VOLUME_KEY "Volume" // in the latter, as retro-go has it; percent
+#define VOLUME_DEFAULT 100
 #define NES_BUTTONS 8
 #define NES_PAD_BUTTONS 14
 #define NES_SHAPES 3
@@ -29,7 +33,7 @@ static const char *const nes_palettes[NES_PALETTES] = { // TinyNES's tools/gen_f
     "pvm-style-d93-fbx", "ntsc-hardware-fbx", "nes-classic-fbx-fs", "nescap", "wavebeam",
     "digital-prime-fbx", "magnum-fbx", "smooth-v2-fbx", "nes-classic-fbx", "royaltea", "mugicha",
 };
-static const uint8_t nes_defaults[NES_SETTINGS_SIZE] = { 0, 1, 6, 7, 2, 3, 4, 5, 0, 1, 6, 7, 2, 3, 4, 5, 0, 0, 100, 0 };
+static const uint8_t nes_defaults[NES_SETTINGS_SIZE] = { 0, 1, 6, 7, 2, 3, 4, 5, 0, 1, 6, 7, 2, 3, 4, 5, 0, 0, VOLUME_DEFAULT, 0 };
 
 // Which of `count` it is, or `otherwise`.
 static inline int nes_find(const char *const *names, int count, const char *name, int otherwise)
@@ -53,11 +57,10 @@ static inline const char *nes_text(const char *at, char *to, size_t size)
     return *at ? at + 1 : NULL;
 }
 
-// What the file says, and the defaults for what it does not or what makes no sense.
-static inline void nes_settings_read(const char *json, uint8_t *to)
+// What one of the files says; `all` if it is the one for all programs.
+static inline void nes_settings_add(const char *json, bool all, uint8_t *to)
 {
     char key[32], text[32];
-    memcpy(to, nes_defaults, NES_SETTINGS_SIZE);
     for (const char *at = json; (at = strchr(at, '"'));) {
         if (!(at = nes_text(at + 1, key, sizeof key)))
             return;
@@ -70,6 +73,8 @@ static inline void nes_settings_read(const char *json, uint8_t *to)
         if (*at == '"') {
             if (!(at = nes_text(at + 1, text, sizeof text)))
                 return;
+            if (all)
+                continue;
             if (!strcmp(key, "Shape"))
                 to[NES_SHAPE] = nes_find(nes_shapes, NES_SHAPES, text, to[NES_SHAPE]);
             else if (!strcmp(key, "Palette"))
@@ -80,11 +85,19 @@ static inline void nes_settings_read(const char *json, uint8_t *to)
                 if (button >= 0)
                     map[button] = nes_find(nes_pad_buttons, NES_PAD_BUTTONS, text, map[button]);
             }
-        } else if (!strcmp(key, "Volume")) {
+        } else if (all && !strcmp(key, VOLUME_KEY)) {
             char *end;
             const long volume = strtol(at, &end, 10);
             if (end != at && volume >= 0 && volume <= 100)
                 to[NES_VOLUME] = volume;
         }
     }
+}
+
+// What the files say, and the defaults for what they do not or what makes no sense.
+static inline void nes_settings_read(const char *nes, const char *all, uint8_t *to)
+{
+    memcpy(to, nes_defaults, NES_SETTINGS_SIZE);
+    nes_settings_add(nes, false, to);
+    nes_settings_add(all, true, to);
 }
