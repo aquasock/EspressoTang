@@ -227,6 +227,9 @@ static int after(void)
     const bool good = saves(false);
     if (!launcher)
         return !good;
+    // tools/one_wire.py looks for this, as for init's line at the start.
+    puts("nes: the launcher again; Ctrl-C or its Quit for the shell");
+    fflush(stdout);
     char *const words[] = { (char *)launcher, "back", NULL };
     pid_t child;
     int status = 0;

@@ -32,7 +32,7 @@ def main():
         print(said.getvalue())
         if failed:
             raise OSError(f"no shell: {what}")
-        first = one_wire.LAUNCHER.decode() in said.getvalue()
+        first = one_wire.LAUNCHER.search(said.getvalue().encode()) is not None
         if launcher is not None:
             results.append((f"{what}: the launcher {'first' if launcher else 'not first'}", first == launcher, ""))
         with one_wire.open_port(timeout=0.05) as ser:

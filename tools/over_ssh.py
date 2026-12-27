@@ -19,8 +19,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NEW = "/sd/kernel.new"
 # In memory, so it is gone once the board has started again.
 MARK = "/tmp/before_restart"
+# As much of a file as must go within STALL seconds; a whole one may take any time.
+PIECE = 64 << 10
+STALL = 60
 # Until the board is back, in seconds: it joins the network again first.
 BACK = 90
+
+
+IDLE, LAUNCHER, BUSY = "at its prompt", "in the launcher", "in a program"
+
+
+def console_is(shown):
+    """What has the console, by the end of what it showed."""
+    prompts = list(re.finditer(rb"[#$] \x1b\[0m", shown))
+    after = shown[prompts[-1].end():] if prompts else shown
+    if one_wire.LAUNCHER.search(after):
+        return LAUNCHER
+    # A command would be on the prompt's line; sshd starts a new one for what it says.
+    lines = re.split(rb"\r?\n", after)
+    if prompts and (len(lines) == 1 or not lines[0] and all(not l or l.startswith(b"sshd: ") for l in lines)):
+        return IDLE
+    return BUSY
 
 
 class Client:
@@ -60,27 +79,47 @@ class Client:
 class Port(Client):
     """A login that takes the place of the serial port."""
 
-    def __init__(self, where, seconds=15):
+    def __init__(self, where, seconds=20):
         os.makedirs(f"{ROOT}/build", exist_ok=True)
-        super().__init__(where, os.environ.get("KEY", os.path.expanduser("~/.ssh/espressotang")),
+        self.where, self.end = where, time.monotonic() + seconds
+        state, told = self.login(), False
+        while state == LAUNCHER:
+            # One that init started takes the login with it when it ends, so there is another.
+            if not told:
+                self.write(b"\x03")
+                told = True
+                time.sleep(1)
+            self.close()
+            state = self.login()
+        if state == BUSY:
+            self.close()
+            raise OSError(f"the console at {where} is {BUSY}, which must end first; nothing was typed")
+        self.reset_input_buffer()
+        self.write(b"\x15\r")
+        seen = b""
+        while not one_wire.PROMPT.search(seen):
+            seen += self.more()
+        self.reset_input_buffer()
+
+    def login(self):
+        super().__init__(self.where, os.environ.get("KEY", os.path.expanduser("~/.ssh/espressotang")),
                          f"{ROOT}/build/known_hosts", "-o", "HostKeyAlias=espressotang", "-o", "ConnectTimeout=5",
                          "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "LogLevel=ERROR")
-        self.where = where
-        end, seen, asked = time.monotonic() + seconds, b"", False
-        # What the console showed last comes first; a line of sshd's may be after the prompt in it.
-        while not (asked and one_wire.PROMPT.search(seen)):
-            if self.process.poll() is not None or time.monotonic() > end:
-                self.process.kill()
-                said = self.process.stderr.read().decode().strip()
-                raise OSError(f"no login at {where}: {said or 'no prompt'}")
-            seen += self.read(1)
-            if seen and not asked:
-                if one_wire.LAUNCHER in seen and not re.search(rb"[#$] ", seen.rsplit(one_wire.LAUNCHER, 1)[1]):
-                    self.write(b"\x03")
-                self.reset_input_buffer()
-                self.write(b"\x15\r")
-                seen, asked = b"", True
-        self.reset_input_buffer()
+        # What the console showed last comes first, in pieces. Nothing is typed before all of
+        # it is there: Enter in the launcher starts a game.
+        shown, quiet = b"", time.monotonic()
+        while not shown or time.monotonic() - quiet < 1:
+            data = self.more()
+            if data:
+                shown, quiet = shown + data, time.monotonic()
+        return console_is(shown)
+
+    def more(self):
+        if self.process.poll() is not None or time.monotonic() > self.end:
+            self.process.kill()
+            said = self.process.stderr.read().decode().strip()
+            raise OSError(f"no login at {self.where}: {said or 'no prompt'}")
+        return self.read(1)
 
     def reset_input_buffer(self):
         quiet = time.monotonic()
@@ -133,12 +172,13 @@ def send(sh, where, data, name):
                 break
             peer.close()
         with peer:
-            peer.settimeout(60)
-            peer.sendall(data)
+            peer.settimeout(STALL)
+            for at in range(0, len(data), PIECE):
+                peer.sendall(data[at:at + PIECE])
             peer.shutdown(socket.SHUT_WR)
-            if sh.finish(60)[0]:
+            if sh.finish(STALL)[0]:
                 raise OSError(f"{name} did not arrive")
-    if hashlib.sha256(data).hexdigest() not in must(sh, f"sha256sum {name}"):
+    if hashlib.sha256(data).hexdigest() not in must(sh, f"sha256sum {name}", 30 + len(data) // 1_000_000):
         raise OSError(f"{name} did not arrive whole")
 
 

@@ -322,7 +322,7 @@ board, `tests/share/run.py` the code under them on the PC, and `tools/listen_tes
 Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
 cores on the PC, with a card and an FPGA that fail when asked, and `tests/play/run.py` what it
 does for a game and its saves, against a TinyNES that takes and sends them as the real one does. `tests/nes/run.py`
-tests how `nes` reads its settings, and `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
+tests how `nes` reads its settings, and `tests/ssh/login.py` tests when the tools may type at a login over Wi-Fi, `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
 the board's server.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are

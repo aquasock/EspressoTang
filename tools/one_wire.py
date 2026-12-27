@@ -153,7 +153,8 @@ def console(ser):
 
 CLAIM = b"\x1c\x1c\x1c"         # Ctrl-\ three times
 PROMPT = re.compile(rb"[#$] (\x1b\[0m)?$")
-LAUNCHER = b"init: the launcher first"  # kernel/src/init.rs: a setting of the launcher's
+# kernel/src/init.rs, by a setting of the launcher's, and userland/c/nes.c after a game.
+LAUNCHER = re.compile(rb"(init: the launcher first|nes: the launcher again)")
 
 
 class Shell:
@@ -177,9 +178,9 @@ class Shell:
     def read(self):
         data = self.ser.read(max(1, self.ser.in_waiting))
         self.pending += data
-        before = self.log.count(LAUNCHER)
+        before = len(LAUNCHER.findall(self.log))
         self.log += data
-        if self.log.count(LAUNCHER) > before:
+        if len(LAUNCHER.findall(self.log)) > before:
             time.sleep(0.5)             # until it has the console
             self.ser.write(b"\x03")
         sys.stdout.write(data.decode("utf-8", "replace"))
