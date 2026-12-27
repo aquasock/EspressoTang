@@ -477,3 +477,74 @@ pub fn run(seed: u64, steps: u32, full: bool, fail: Option<u64>) {
     sound(false);
     eprintln!("{steps} changes, {} power cuts, {} files and directories left", CUTS.get(), work.model.len());
 }
+
+/// Look every name of a large directory up: in order, which must take few
+/// reads, and in any order, while entries come, go and move.
+pub fn find() -> String {
+    const FILES: usize = 800;
+    let fs = Fat32::open().expect("a volume");
+    let root = fs.root();
+    let dir = root.create("games", InodeKind::Dir).unwrap();
+    let mut names: Vec<String> = (0..FILES).map(|i| format!("A Game with a longer name, {i:03} (USA).zip")).collect();
+    for (i, name) in names.iter().enumerate() {
+        let file = dir.create(name, InodeKind::File).unwrap();
+        file.write_at(0, &vec![1; i + 1]).unwrap();
+        file.on_close().unwrap();
+    }
+    let size = |name: &str| root.lookup("games").and_then(|dir| dir.lookup(name)).map(|file| file.size() as usize);
+    let reads = || sd::READS.get().0;
+
+    let before = reads();
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(size(name), Ok(i + 1), "{name}");
+    }
+    let in_order = reads() - before;
+    assert!(in_order < 4 * FILES as u64, "{in_order} reads for {FILES} names in order");
+
+    let mut r = Random(0x1234_5678_9abc_def1);
+    let mut sizes: Vec<usize> = (1..=FILES).collect();
+    for step in 0..3000 {
+        let i = r.below(names.len());
+        let shown = match r.below(3) {
+            0 => names[i].to_uppercase(),
+            1 => names[i].to_lowercase(),
+            _ => names[i].clone(),
+        };
+        assert_eq!(size(&shown), Ok(sizes[i]), "{shown}");
+        assert_eq!(size(&format!("{shown}x")), Err(KError::NotFound));
+        match r.below(12) {
+            // Gone right after it was found.
+            0 => {
+                dir.unlink(&shown).unwrap();
+                assert_eq!(size(&shown), Err(KError::NotFound), "{shown} is gone");
+                names.swap_remove(i);
+                sizes.swap_remove(i);
+            }
+            1 => {
+                let new = format!("Another name {step}.zip");
+                dir.rename_child(&shown, &new).unwrap();
+                assert_eq!(size(&shown), Err(KError::NotFound), "{shown} has moved");
+                names[i] = new;
+                assert_eq!(size(&names[i]), Ok(sizes[i]));
+            }
+            2 => {
+                let file = dir.lookup(&shown).unwrap();
+                file.write_at(sizes[i] as u64, &[2; 9]).unwrap();
+                file.on_close().unwrap();
+                sizes[i] += 9;
+                drop(file);
+                assert_eq!(size(&shown), Ok(sizes[i]), "{shown} has grown");
+            }
+            3 => {
+                let name = format!("New {step}");
+                assert_eq!(size(&name), Err(KError::NotFound));
+                dir.create(&name, InodeKind::File).unwrap();
+                assert_eq!(size(&name), Ok(0), "{name} is new");
+                names.push(name);
+                sizes.push(0);
+            }
+            _ => {}
+        }
+    }
+    format!("{FILES} names in order in {in_order} reads; 3000 in any order, of a directory that changes")
+}

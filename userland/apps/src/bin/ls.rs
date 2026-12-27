@@ -1,7 +1,41 @@
 #![no_std]
 #![no_main]
 
-use libc::{arg, lstat, print, println, readlink, Directory, StatBuf, PATH_MAX};
+extern crate alloc;
+
+use alloc::vec::Vec;
+use core::fmt::Write;
+
+use libc::{arg, lstat, println, readlink, write, Directory, StatBuf, PATH_MAX};
+
+/// Standard output in pieces of about this size. Each piece of a line alone
+/// would be a system call, and over ssh a packet.
+const PIECE: usize = 2048;
+
+struct Out(Vec<u8>);
+
+impl Out {
+    fn flush(&mut self) {
+        let mut rest = &self.0[..];
+        while !rest.is_empty() {
+            match write(1, rest) {
+                n if n > 0 => rest = &rest[(n as usize).min(rest.len())..],
+                _ => break,
+            }
+        }
+        self.0.clear();
+    }
+}
+
+impl Write for Out {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.0.extend_from_slice(s.as_bytes());
+        if self.0.len() >= PIECE {
+            self.flush();
+        }
+        Ok(())
+    }
+}
 
 fn mode_chars(kind: u8, mode: u16, out: &mut [u8; 10]) {
     out[0] = match kind {
@@ -54,7 +88,7 @@ fn join_path<'a>(dir: &str, name: &str, buf: &'a mut [u8; PATH_MAX]) -> &'a str 
     core::str::from_utf8(&buf[..k]).unwrap_or("")
 }
 
-fn print_long_entry(full_path: &str, display_name: &str, fallback_kind: u8) {
+fn print_long_entry(out: &mut Out, full_path: &str, display_name: &str, fallback_kind: u8) {
     let mut st = StatBuf::zeroed();
     if lstat(full_path, &mut st) < 0 {
         st.kind = fallback_kind;
@@ -64,41 +98,41 @@ fn print_long_entry(full_path: &str, display_name: &str, fallback_kind: u8) {
     let mut m = [0u8; 10];
     mode_chars(st.kind, st.mode, &mut m);
     let sym = core::str::from_utf8(&m).unwrap_or("----------");
-    print!("{} {:>2} {:>4} {:>4} {:>7} {}", sym, st.nlink, st.uid, st.gid, st.size, display_name);
+    let _ = write!(out, "{} {:>2} {:>4} {:>4} {:>7} {}", sym, st.nlink, st.uid, st.gid, st.size, display_name);
     if st.kind == 4 {
         let mut lbuf = [0u8; PATH_MAX];
         let ln = readlink(full_path, &mut lbuf);
         if ln > 0 {
             if let Ok(target) = core::str::from_utf8(&lbuf[..ln as usize]) {
-                print!(" -> {}", target);
+                let _ = write!(out, " -> {}", target);
             }
         }
     }
-    println!("");
+    let _ = writeln!(out);
 }
 
-fn list(path: &str, long: bool, show_all: bool) -> i32 {
+fn list(out: &mut Out, path: &str, long: bool, show_all: bool) -> i32 {
     let Ok(directory) = Directory::read(path) else {
         // Might be a single file or symlink rather than a directory.
         let mut st = StatBuf::zeroed();
         if lstat(path, &mut st) == 0 {
             if long {
-                print_long_entry(path, path, st.kind as u8);
+                print_long_entry(out, path, path, st.kind as u8);
             } else {
-                println!("{}", path);
+                let _ = writeln!(out, "{}", path);
             }
             return 0;
         }
-        println!("ls: {}: cannot read", path);
+        let _ = writeln!(out, "ls: {}: cannot read", path);
         return 1;
     };
 
     if show_all {
         if long {
-            print_long_entry(path, ".", 2);
+            print_long_entry(out, path, ".", 2);
         } else {
-            println!("./");
-            println!("../");
+            let _ = writeln!(out, "./");
+            let _ = writeln!(out, "../");
         }
     }
 
@@ -109,15 +143,15 @@ fn list(path: &str, long: bool, show_all: bool) -> i32 {
         if long {
             let mut fbuf = [0u8; PATH_MAX];
             let full = join_path(path, name, &mut fbuf);
-            print_long_entry(full, name, kind);
+            print_long_entry(out, full, name, kind);
         } else if kind == 2 {
-            println!("{}/", name);
+            let _ = writeln!(out, "{}/", name);
         } else if kind == 3 || kind == 4 {
-            println!("{}@", name);
+            let _ = writeln!(out, "{}@", name);
         } else if kind == 5 {
-            println!("{}|", name);
+            let _ = writeln!(out, "{}|", name);
         } else {
-            println!("{}", name);
+            let _ = writeln!(out, "{}", name);
         }
     }
     0
@@ -152,18 +186,22 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         i += 1;
     }
 
+    let mut out = Out(Vec::with_capacity(PIECE + 256));
     if pcount == 0 {
-        return list(".", long, show_all);
+        let status = list(&mut out, ".", long, show_all);
+        out.flush();
+        return status;
     }
 
     let mut status = 0;
     for k in 0..pcount {
         if pcount > 1 {
-            println!("{}:", paths[k]);
+            let _ = writeln!(out, "{}:", paths[k]);
         }
-        if list(paths[k], long, show_all) != 0 {
+        if list(&mut out, paths[k], long, show_all) != 0 {
             status = 1;
         }
     }
+    out.flush();
     status
 }

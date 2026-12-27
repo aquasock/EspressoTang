@@ -54,6 +54,8 @@ const STATE: usize = 65;
 const PIECE: u32 = 128 << 10;
 /// The most zeros to write for a file that is continued past its end.
 const MOST_GAP: u32 = 1 << 20;
+/// The directories to remember a search of, more than most paths have.
+const MOST_SEARCHES: usize = 8;
 
 fn le16(b: &[u8], at: usize) -> u32 {
     u16::from_le_bytes([b[at], b[at + 1]]) as u32
@@ -111,6 +113,9 @@ struct Volume {
     files: Mutex<BTreeMap<(u32, u32), Weak<Node>>>,
     /// Counts changes to directories.
     generation: AtomicU32,
+    /// Where the last searches of some directories ended, the latest last:
+    /// the generation, and a scan that starts with the entry found.
+    searches: Mutex<Vec<(u32, Scan)>>,
     /// A write failed, so what the card holds is not known any more.
     broken: AtomicBool,
 }
@@ -186,6 +191,7 @@ impl Volume {
             }),
             files: Mutex::new(BTreeMap::new()),
             generation: AtomicU32::new(0),
+            searches: Mutex::new(Vec::new()),
             broken: AtomicBool::new(false),
         };
         volume.unchecked = marked || volume.link(1)? & CLEAN == 0;
@@ -612,14 +618,42 @@ impl Volume {
     }
 
     /// By the long name or the short one, whatever the case, as on a PC.
+    ///
+    /// The search starts at the entry found last in this directory and goes
+    /// round, so names asked for in the directory's order are each found at
+    /// once, and not after all that come before them.
     fn find(&self, dir: u32, name: &str) -> KResult<Option<Found>> {
+        let generation = self.generation.load(Relaxed);
+        let known = {
+            let mut searches = self.searches.lock();
+            searches.retain(|(of, _)| *of == generation);
+            searches.iter().position(|(_, scan)| scan.first == dir).map(|i| searches.remove(i).1)
+        };
+        let mut scan = known.unwrap_or_else(|| Scan::new(dir));
+        let from = scan.slot;
+        let found = self.find_from(&mut scan, name)?;
+        scan.slot = found.as_ref().map_or(from, |found| found.run);
+        let mut searches = self.searches.lock();
+        if searches.len() >= MOST_SEARCHES {
+            searches.remove(0);
+        }
+        searches.push((generation, scan));
+        Ok(found)
+    }
+
+    /// From where `scan` is to the end, and from the start to there.
+    fn find_from(&self, scan: &mut Scan, name: &str) -> KResult<Option<Found>> {
         let lower = |s: &str| s.chars().flat_map(char::to_lowercase).collect::<String>();
         let wanted = lower(name);
-        let mut scan = Scan::new(dir);
-        while let Some(found) = scan.next(self)? {
-            if lower(&found.name) == wanted || lower(&short_name(&found.raw)) == wanted {
-                return Ok(Some(found));
+        let from = scan.slot;
+        for end in [MOST_ENTRIES, from] {
+            while scan.slot < end {
+                let Some(found) = scan.next(self)? else { break };
+                if lower(&found.name) == wanted || lower(&short_name(&found.raw)) == wanted {
+                    return Ok(Some(found));
+                }
             }
+            scan.slot = 0;
         }
         Ok(None)
     }

@@ -203,7 +203,16 @@ def fail(job):
     return run.returncode == 0
 
 
+def find(image):
+    run = subprocess.run([TOOL, "find", image], capture_output=True, text=True, timeout=120)
+    print(f"{'BAD ' if run.returncode else 'ok  '} {os.path.basename(image)}: {(run.stdout or run.stderr).strip()[-500:]}")
+    return run.returncode == 0
+
+
 MUTANTS = {
+    "a search that knows an old place": ("searches.retain(|(of, _)| *of == generation);", ""),
+    "a search that does not go round": ("for end in [MOST_ENTRIES, from]", "for end in [MOST_ENTRIES]"),
+    "a search always from the start": ("scan.slot = found.as_ref().map_or(from, |found| found.run);", "scan.slot = 0;"),
     "an entry before its FAT": ("        self.save_fat()?;\n        let (dir, slot) = file.home;", "        let (dir, slot) = file.home;"),
     "a cluster freed too early": ("        volume.erase(dir, &found)?;\n        volume.files.lock().remove(&(dir, found.slot));\n",
                                   "        if found.cluster() != 0 { volume.free(found.cluster())?; volume.save_fat()?; }\n"
@@ -239,7 +248,10 @@ def mutant(name):
             f.truncate(40 << 20)
         subprocess.run(["mkfs.fat", "-F", "32", "-s", "1", image], check=True, capture_output=True)
         why = None
-        for seed in range(2, 8):
+        run = subprocess.run([tool, "find", image], capture_output=True, text=True, timeout=120)
+        if run.returncode:
+            why = re.sub(r"\s+", " ", run.stderr)[-160:]
+        for seed in () if why else range(2, 8):
             run = subprocess.run([tool, "work", image, str(seed), "300", out], capture_output=True, text=True, timeout=120)
             if run.returncode:
                 why = re.sub(r"\s+", " ", run.stderr)[-160:]
@@ -268,7 +280,7 @@ def main():
         made = [*pool.map(lambda volume: make(out, *volume), VOLUMES)]
         images = [image for image, _ in made]
         jobs = [(images[0], seed, 1500, 0) for seed in (1, 2, 3)] + [(images[1], seed, 1500, 2048) for seed in (1, 2)]
-        done = [pool.map(judge, made), pool.map(spoil, images[:2]), pool.map(work, jobs),
+        done = [pool.map(judge, made), pool.map(spoil, images[:2]), pool.map(find, images[:2]), pool.map(work, jobs),
                 pool.map(fail, [(images[0], seed) for seed in range(1, 13)])]
         good = [ok for part in done for ok in part]
         # The largest alone: it is all held in memory.

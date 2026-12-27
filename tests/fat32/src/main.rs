@@ -7,6 +7,8 @@
 //!     fat32-test work <image> <seed> <steps> <out> [full]
 //!                                        random changes; see work.rs
 //!     fat32-test fail <image> <seed>     the card stops taking writes
+//!     fat32-test find <image>            names in a large directory, in order
+//!                                        and not, as it changes
 #![allow(dead_code, unused_imports, unused_macros)]
 
 extern crate alloc;
@@ -179,6 +181,11 @@ fn main() {
         sd::CARD.set(image);
         let seed: u64 = args[3].parse().unwrap();
         work::run(seed, 2000, false, Some(seed * 7 % 300));
+        return;
+    }
+    if args[1] == "find" {
+        sd::CARD.set(image);
+        println!("{}", work::find());
         return;
     }
     // Spoil only what holds the structure: up to a little past cluster 2.
