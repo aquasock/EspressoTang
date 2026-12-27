@@ -96,7 +96,7 @@ fn take_next() -> Option<String> {
     String::from_utf8(text).ok()
 }
 
-/// The launcher's "Start with the board", in its settings, which are JSON. What
+/// The launcher's "Autostart", in its settings, which are JSON. What
 /// cannot be read is no.
 fn launcher_wanted() -> bool {
     const SETTINGS: &str = "/sd/retro-go/config/launcher.json";

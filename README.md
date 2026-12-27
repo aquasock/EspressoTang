@@ -223,7 +223,7 @@ PNG in `/sd/romart/nes` of the same name, shown up to 320x252 at twice its size.
 one runs `nes GAME`, and after the game the launcher comes back at the same place. Its
 settings and lists are in `/sd/retro-go/config`, the settings as retro-go's JSON: `global.json` has
 what is one for all programs and `launcher.json` the launcher's own. Settings, on X, has the
-menus; what is not in them yet is in Options. With "Start with the board", in General there,
+menus; what is not in them yet is in Options. With "Autostart", in General there,
 the board starts with the launcher, and its Quit, or Ctrl-C at the console, leads to the shell.
 
 | pad | keyboard or USB console | |

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Settings, the menu on X, and the menus in it.
+// Settings, the menu on X, and the menus in it. B and X close them.
 #include <rg_system.h>
-
-#define BACK {0, _("Back"), NULL, RG_DIALOG_FLAG_NORMAL, NULL}
 
 // In components/retro-go/rg_gui.c. They keep what is set in global.json.
 rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t event);
@@ -18,25 +16,24 @@ static rg_gui_event_t open_general(rg_gui_option_t *option, rg_gui_event_t event
     if (event != RG_DIALOG_ENTER)
         return RG_DIALOG_VOID;
     const rg_gui_option_t options[] = {
-        {0, _("Show clock"),           "-", RG_DIALOG_FLAG_NORMAL, &show_clock_cb},
-        {0, _("Timezone"),             "-", RG_DIALOG_FLAG_NORMAL, &timezone_cb},
-        {0, _("Language"),             "-", RG_DIALOG_FLAG_NORMAL, &language_cb},
-        {0, _("Start with the board"), "-", RG_DIALOG_FLAG_NORMAL, &start_with_board_cb},
-        {0, _("Start screen"),         "-", RG_DIALOG_FLAG_NORMAL, &start_screen_cb},
-        {0, _("Hide tabs"),            "-", RG_DIALOG_FLAG_NORMAL, &toggle_tabs_cb},
-        BACK,
+        {0, _("Show clock"),   "-", RG_DIALOG_FLAG_NORMAL, &show_clock_cb},
+        {0, _("Timezone"),     "-", RG_DIALOG_FLAG_NORMAL, &timezone_cb},
+        {0, _("Language"),     "-", RG_DIALOG_FLAG_NORMAL, &language_cb},
+        {0, _("Autostart"),    "-", RG_DIALOG_FLAG_NORMAL, &start_with_board_cb},
+        {0, _("Start screen"), "-", RG_DIALOG_FLAG_NORMAL, &start_screen_cb},
+        {0, _("Hide screens"), "-", RG_DIALOG_FLAG_NORMAL, &toggle_tabs_cb},
         RG_DIALOG_END,
     };
     rg_gui_dialog(option->label, options, 0);
     return RG_DIALOG_REDRAW;
 }
 
-// The others have nothing but Back so far.
+// The others have nothing so far, and a menu does not work without an entry.
 static rg_gui_event_t open_menu(rg_gui_option_t *option, rg_gui_event_t event)
 {
     if (event != RG_DIALOG_ENTER)
         return RG_DIALOG_VOID;
-    const rg_gui_option_t options[] = {BACK, RG_DIALOG_END};
+    const rg_gui_option_t options[] = {{0, _("Nothing here yet"), NULL, RG_DIALOG_FLAG_DISABLED, NULL}, RG_DIALOG_END};
     rg_gui_dialog(option->label, options, 0);
     return RG_DIALOG_REDRAW;
 }
@@ -54,7 +51,6 @@ void settings_menu(void)
         {0, _("GBA"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("Exult"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("VCMI"),    NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
-        BACK,
         RG_DIALOG_END,
     };
     rg_gui_dialog(_("Settings"), options, 0);

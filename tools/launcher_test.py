@@ -78,14 +78,13 @@ def main():
         check("comes back to the same game", f"nes: {GAME}: not a NES game" in text, text)
         keys(b"", wait=11)
 
-        # Closed by its Back, by X and by Esc, with what is behind it as it was.
+        # Closed by X and by Esc, with what is behind it as it was.
         sh.pending = b""
-        keys(SETTINGS, UP, ENTER, SETTINGS, SETTINGS, SETTINGS, BACK, wait=0.6)
+        keys(SETTINGS, SETTINGS, SETTINGS, BACK, wait=0.6)
         keys(SETTINGS, wait=0.6)
-        keys(ENTER, UP, ENTER, DOWN, wait=0.4)  # General, whose Back is the last
-        for _ in range(9):                  # into each other menu in it, and back
-            keys(ENTER, ENTER, DOWN, wait=0.4)
-        keys(ENTER, wait=0.6)               # Back, the last
+        for _ in range(10):                 # into each menu in it, and back
+            keys(ENTER, BACK, DOWN, wait=0.4)
+        keys(BACK, wait=0.6)
         check("Settings and its menus open and close", b"nes:" not in sh.pending and b"status=" not in sh.pending, sh.pending)
         keys(ENTER, wait=0.8)
         ser.write(ENTER)
@@ -132,16 +131,29 @@ def main():
         sh.pending = b""
         keys(ENTER, wait=3)
         check("another language: it starts again", b"status=" not in sh.pending, sh.pending)
-        # General: Start with the board, Start screen, and the first of Hide tabs.
-        keys(SETTINGS, ENTER, DOWN, DOWN, DOWN, RIGHT, DOWN, RIGHT, DOWN, ENTER, ENTER, wait=0.6)
-        keys(BACK, BACK, BACK, wait=0.8)
+        # General: Autostart, gb for the Start screen, and the first of Hide screens.
+        keys(SETTINGS, ENTER, DOWN, DOWN, DOWN, RIGHT, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER, wait=0.6)
+        keys(DOWN, ENTER, ENTER, BACK, BACK, BACK, wait=0.6)
         ser.write(b"\x03")
         status, text = sh.finish(5)
         check("and Ctrl-C ends both", status not in (0, 1) and "launcher" not in sh.run("ps")[1], f"{status} {text}")
         text = sh.run(f"cat {CONFIG}/global.json {CONFIG}/launcher.json")[1]
         check("the settings are kept", re.search(r'"Language":\s*1\b', text) and
-              re.search(r'"StartWithBoard":\s*1\b', text) and re.search(r'"StartScreen":\s*1\b', text) and
+              re.search(r'"StartWithBoard":\s*1\b', text) and re.search(r'"StartTab":\s*"gb"', text) and
               len(re.findall(r'"HideTab\.\w+":\s*1\b', text)) == 1, text)
+
+        # gb is 2, and the next 3. Which one it is on is noted as a menu is closed.
+        on = []
+        for command in ("launcher", "launcher back"):
+            sh.start(command)
+            keys(b"", wait=2)
+            keys(SETTINGS, BACK, wait=0.8)
+            if command == "launcher":
+                keys(DOWN, SETTINGS, BACK, wait=0.8)    # to the next, which "back" must keep
+            ser.write(b"\x03")
+            sh.finish(5)
+            on.append(re.search(r'"SelectedTab":\s*(\d+)', sh.run(f"cat {CONFIG}/launcher.json")[1])[1])
+        check("starts on the screen chosen, but not after a game", on == ["3", "3"], on)
 
         sh.run(f"cp /bin/ls {CONFIG}/launcher.json; echo '{{\"FontType\": ' > {CONFIG}/global.json")
         start()
