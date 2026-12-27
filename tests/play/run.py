@@ -64,6 +64,12 @@ MUTANTS = [
     ("core.c", "s_files[i].count = s_sizes[i] = 0;", "s_files[0].count = 0;"),
     ("core.c", "        s_busy = false;\n        bool flash;", "        bool flash;"),
     ("core.c", "    s_resume = false;\n", ""),
+    ("core.c", "    play_settings(NULL);\n", ""),
+    ("core.c", '"settings") && argc == 3 && s_open', '"settings") && argc == 3'),
+    ("core.c", "return !play_settings(argv[2]);", "return play_settings(argv[2]), 0;"),
+    ("play.c", "strlen(hex) != 2 * sizeof(s_settings) || ", ""),
+    ("play.c", " || strspn(hex, \"0123456789abcdef\") != 2 * sizeof(s_settings)", ""),
+    ("play.c", "{ hex[2 * i], hex[2 * i + 1], 0 }", "{ hex[2 * i + 1], hex[2 * i], 0 }"),
     ("core.c", " && s_files[FILE_STATE].count) {", ") {"),
     ("play.c", "!s_resume || resume()", "true"),
     ("play.c", "!s_resume || resume()", "resume()"),
@@ -375,7 +381,7 @@ class Board:
             found[kind] = data
         return found, wrong
 
-    def run(self, core, program, game, seed=1, size=None, cut=0, faults={}, skip=(), saves={}, resume=False, **ways):
+    def run(self, core, program, game, seed=1, size=None, cut=0, faults={}, skip=(), saves={}, resume=False, settings=None, **ways):
         lib, rng = self.lib, random.Random(seed)
         disk, places = b"", []
         for content in (core, program, game, *saves.values()):
@@ -407,6 +413,8 @@ class Board:
             elif name != "core":
                 check(name, self.command(*([name] + [len(game) if size is None else size, "cafe0123"] * (name == "game"))) == 0)
             check("add " + name, self.command("add", *runs) == 0)
+        if settings:
+            check("settings", self.command("settings", settings.hex()) == 0)
         if resume:
             check("resume", self.command("resume") == 0)
         started = self.now.value
@@ -515,6 +523,15 @@ def test(lib):
     check("a huge one", board.run(core, program, game, states=[huge]) == 0 and board.kept() == ({}, None))
     board.run(core, program, game, leaves=left)
     check("a new game forgets the last", board.run(core, program, game) == 0 and board.kept() == ({}, None))
+
+    # The settings the user has chosen, for that game.
+    chosen = bytes([1, 0, 7, 6, 3, 2, 5, 4] + [7, 6, 5, 4, 3, 2, 1, 0] + [2, 0x17, 0x5f, 1])
+    check("settings chosen", board.run(core, program, game, settings=chosen) == 0 and board.nes.box.get(SETTINGS_AT) == chosen)
+    check("and not for the next", board.run(core, program, game) == 0 and board.nes.box.get(SETTINGS_AT) == SETTINGS)
+    check("not before a game", board.command("settings", chosen.hex()) == 1)
+    board.command("begin")
+    for wrong in ("", chosen.hex()[:-1], chosen.hex() + "0", chosen.hex() + "x", chosen.hex()[:-1] + "x", "-1" * 20):
+        check(f"settings refused: {wrong}", board.command("settings", *[wrong] * bool(wrong)) == 1)
 
     # A state that the game goes on from, as if HOME and R were pressed.
     def pressed():

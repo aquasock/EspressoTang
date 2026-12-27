@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run what `nes` makes of the launcher's nes.json, userland/c/nes_settings.h, on the PC.
+
+    tests/nes/run.py
+"""
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HEADER = ROOT + "/userland/c/nes_settings.h"
+PALETTES = ROOT + "/../TinyNES/tools/gen_fceumm_palettes.py"
+PLAYER = ROOT + "/../TinyNES/firmware/apps/nes_bench/main.cpp"
+# Files, each with its length before it, to 20 bytes each.
+HOST = """
+#include <stdio.h>
+#include "nes_settings.h"
+int main(void)
+{
+    unsigned size;
+    while (fread(&size, 4, 1, stdin) == 1) {
+        char *json = malloc(size + 1);
+        uint8_t to[NES_SETTINGS_SIZE];
+        if (fread(json, 1, size, stdin) != size)
+            return 1;
+        json[size] = 0;
+        nes_settings_read(json, to);
+        fwrite(to, 1, sizeof to, stdout);
+        free(json);
+    }
+    return 0;
+}
+"""
+DEFAULTS = bytes([0, 1, 6, 7, 2, 3, 4, 5] * 2 + [0, 0, 100, 0])
+BUTTONS = ["A", "B", "Select", "Start", "Up", "Down", "Left", "Right"]
+PAD = ["B", "Y", "Up", "Down", "Left", "Right", "-", "+", "A", "X", "L", "R", "ZL", "ZR"]
+SHAPES = ["8:7", "1:1", "4:3"]
+
+
+def main():
+    text = open(HEADER).read()
+    names = re.findall(r'"([^"]+)"', text.split("nes_palettes[NES_PALETTES] = {")[1].split("};")[0])
+    if os.path.exists(PALETTES):
+        theirs = re.findall(r'"([^"]+)"', open(PALETTES).read().split("NAMES = [")[1].split("]")[0])
+        if names != theirs:
+            return print("FAIL: the palettes are not TinyNES's") or 1
+        theirs = re.findall(r"WII_(\w+)", open(PLAYER).read().split("PAD_BIT[] = {")[1].split("};")[0])
+        if [{"SELECT": "-", "START": "+"}.get(name, name) for name in theirs] != [name.upper() for name in PAD]:
+            return print("FAIL: the pad's buttons are not TinyNES's") or 1
+    else:
+        print("the names not compared: no TinyNES beside this repository")
+
+    rng, cases = random.Random(5), []       # (what, file, the bytes)
+    for text in ("", "{}", "\0", "null", "[]", '"', '{"', '{"Volume', '{"Volume"', '{"Volume":', '{"Shape": "', '"\\', "\x7fELF\1\1\1"):
+        cases.append((repr(text), text.encode(), DEFAULTS))
+    for _ in range(500):
+        value, want = {}, bytearray(DEFAULTS)
+        for pad in (0, 1):
+            for i, button in enumerate(BUTTONS):
+                if rng.random() < .5:
+                    want[8 * pad + i] = rng.randrange(len(PAD))
+                    value[f"Pad{pad + 1}.{button}"] = PAD[want[8 * pad + i]]
+        for key, at, name in (("Shape", 16, SHAPES), ("Palette", 17, names)):
+            if rng.random() < .7:
+                want[at] = rng.randrange(len(name))
+                value[key] = name[want[at]]
+        if rng.random() < .7:
+            want[18] = value["Volume"] = rng.randrange(101)
+        if rng.random() < .7:
+            want[19] = value["Mute"] = rng.random() < .5
+        value["Other"] = rng.choice(["Volume", 'a "Mute": true', "\\", 7, None, [1, "Volume"]])
+        items = list(value.items())
+        rng.shuffle(items)
+        cases.append((str(items), json.dumps(dict(items), indent=rng.choice([None, "\t"])).encode() + b"\0", bytes(want)))
+    for key, value in (("Volume", 101), ("Volume", -1), ("Volume", "50"), ("Volume", None), ("Mute", 0), ("Mute", "true"), ("Shape", "16:9"),
+                       ("Shape", 2), ("Palette", "x" * 99), ("Pad1.A", "HOME"), ("Pad3.A", "Y"), ("Pad1.X", "Y"), ("Pad1", "Y"), ("Pad2.", "Y")):
+        cases.append((f"{key} {value}", json.dumps({key: value}).encode(), DEFAULTS))
+    whole = cases[20][1]
+    cut = [("cut", whole[:n], None) for n in range(len(whole))] + [("junk", rng.randbytes(rng.randrange(300)), None) for _ in range(500)]
+
+    with tempfile.TemporaryDirectory() as folder:
+        open(folder + "/host.c", "w").write(HOST)
+        subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        "-I", ROOT + "/userland/c", folder + "/host.c", "-o", folder + "/host"], check=True)
+        ran = subprocess.run([folder + "/host"], input=b"".join(len(c[1]).to_bytes(4, "little") + c[1] for c in cases + cut), capture_output=True)
+    if ran.returncode or len(ran.stdout) != 20 * len(cases + cut):
+        return print("FAIL:", ran.stderr.decode()) or 1
+    for i, (what, _, want) in enumerate(cases + cut):
+        got = ran.stdout[20 * i:20 * i + 20]
+        sound = all(b < len(PAD) for b in got[:16]) and got[16] < 3 and got[17] < len(names) and got[18] <= 100 and got[19] < 2
+        if not sound or want is not None and got != want:
+            return print(f"FAIL: {what}: {got.hex()}, not {want and want.hex()}") or 1
+    print(f"PASS: {len(cases + cut)} files")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

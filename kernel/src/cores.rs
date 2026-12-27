@@ -130,8 +130,9 @@ fn whole(path: &str) -> KResult<(Places, u64)> {
 }
 
 /// Written by root: the path of a core's file, or a line each for it, a program, a
-/// game, the game's battery save and its save state, the last two "-" for none; and
-/// "resume" for the game to go on from that state. The BL616 tells whose what it keeps is by the CRC-32 of the game's path.
+/// game, the game's battery save and its save state, the last two "-" for none; then
+/// "resume" for the game to go on from that state, and "settings" with what the player
+/// is to have as its settings, in hex, as wanted. The BL616 tells whose what it keeps is by the CRC-32 of the game's path.
 pub struct CoreDevice;
 
 impl Device for CoreDevice {
@@ -145,9 +146,13 @@ impl Device for CoreDevice {
         }
         let text = core::str::from_utf8(buf).map_err(|_| KError::InvalidArgument)?.trim_end_matches('\n');
         let mut paths: Vec<&str> = text.split('\n').collect();
-        let resume = paths.len() == 6 && paths[5] == "resume" && paths[4] != "-";
-        if resume {
-            paths.pop();
+        let options = paths.split_off(paths.len().min(5));
+        let fits = |option: &&str| match option.strip_prefix("settings ") {
+            Some(hex) => hex.len() <= 128 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            None => *option == "resume" && paths[4] != "-",
+        };
+        if !options.iter().all(fits) {
+            return Err(KError::InvalidArgument);
         }
         if !matches!(paths.len(), 1 | 5) || paths.iter().enumerate().any(|(i, path)| !path.starts_with('/') && (i < 3 || *path != "-")) {
             return Err(KError::InvalidArgument);
@@ -173,8 +178,8 @@ impl Device for CoreDevice {
             link::command(line)?;
             say(places)?;
         }
-        if resume {
-            link::command("core resume")?;
+        for option in options {
+            link::command(&alloc::format!("core {option}"))?;
         }
         scheduler::spawn("core", go, 0, 0, PRIO_DEFAULT + 10)?;
         Ok(buf.len())

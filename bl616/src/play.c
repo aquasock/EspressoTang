@@ -42,9 +42,23 @@ static kept_t s_kept[KEPT];
 // How the player's own defaults read, its HostSettings: which button of the pad
 // is which of the NES's for both pads, the picture's shape and palette, the
 // volume, and whether it is mute.
-static const uint8_t s_settings[20] = {
+static const uint8_t s_defaults[20] = {
     0, 1, 6, 7, 2, 3, 4, 5, 0, 1, 6, 7, 2, 3, 4, 5, 0, 0, 100, 0,
 };
+static uint8_t s_settings[sizeof(s_defaults)];
+
+bool play_settings(const char *hex)
+{
+    if (!hex) {
+        memcpy(s_settings, s_defaults, sizeof(s_settings));
+        return true;
+    }
+    if (strlen(hex) != 2 * sizeof(s_settings) || strspn(hex, "0123456789abcdef") != 2 * sizeof(s_settings))
+        return false;
+    for (unsigned i = 0; i < sizeof(s_settings); i++)
+        s_settings[i] = strtoul((char[]){ hex[2 * i], hex[2 * i + 1], 0 }, NULL, 16);
+    return true;
+}
 
 bool playing(void)
 {

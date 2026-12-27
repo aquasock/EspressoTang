@@ -18,7 +18,7 @@ import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
-UP, DOWN, RIGHT, ENTER, BACK, MENU, OPTIONS, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\r", b"\x1b", b"m", b"o", b"x"
+UP, DOWN, RIGHT, LEFT, ENTER, BACK, MENU, OPTIONS, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"\r", b"\x1b", b"m", b"o", b"x"
 
 results = []
 
@@ -149,6 +149,20 @@ def main():
         check("the clock's settings are kept", re.search(r'"Clock":\s*(1|true)\b', text) and
               re.search(r'"Timezone":\s*"UTC-01:00"', text), text)     # the sign is the other way round
 
+        start()
+        keys(SETTINGS, DOWN, DOWN, DOWN, DOWN, ENTER, RIGHT, wait=0.6)     # NES: Picture shape
+        keys(DOWN, ENTER, DOWN, ENTER, DOWN, LEFT, DOWN, ENTER, wait=0.6)   # Palette, from its list; Volume; Mute
+        keys(DOWN, ENTER, ENTER, DOWN, ENTER, wait=0.6)             # player 1's A and B change places
+        keys(DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, BACK, wait=0.6)  # and its Select is A, which no other has
+        keys(DOWN, ENTER, ENTER, DOWN, ENTER, UP, ENTER, wait=0.6)  # player 2's too, then Defaults
+        keys(BACK, BACK, BACK, wait=0.8)
+        ser.write(b"\x03")
+        sh.finish(5)
+        text = sh.run(f"cat {CONFIG}/nes.json")[1]
+        check("the NES's settings are kept", dict(re.findall(r'"([\w.]+)":\s*"?([^",\r\n]+)', text)) == {
+            "Shape": "1:1", "Palette": "asqrealc", "Volume": "95", "Mute": "true", "Pad1.A": "Y", "Pad1.B": "B",
+            "Pad1.Select": "A"}, text)
+
         before = used()
         for _ in range(2):
             start()
@@ -210,6 +224,8 @@ def main():
         sh.run("rm /tmp/first")
         check("nes without a game", sh.run("nes /none")[0] == 1 and sh.run("nes")[0] == 2)
     finally:
+        ser.write(b"\x03")                  # a launcher that a failure left open
+        keys(b"", wait=1)
         sh.run(f"rm '{GAME}'")
         sh.run("rm -f '/sd/states/nes/ launcher test.state' '/sd/saves/nes/ launcher test.sav'")
         sh.run("test -e /tmp/nes && cp /tmp/nes /bin/nes && rm /tmp/nes")

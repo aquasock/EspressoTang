@@ -12,6 +12,9 @@
 #define PLAY_GAME_MOST (2u << 20) // the player's CART_MAX
 #define PLAY_SAVE_MOST (128u << 10)
 
+// The player's settings for the next game, in hex; its own defaults with NULL.
+bool play_settings(const char *hex);
+
 // Before the core is touched, with the card: look at the files, whose sizes
 // these are by their FILE_ number, 0 for no save or state. NULL if they can be
 // sent, else why not. `part` has PART sectors and starts a cache line. What was

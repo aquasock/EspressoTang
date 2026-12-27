@@ -255,6 +255,13 @@ started by way of `/etc/next`, puts them on the card, so switching the power off
 them. If they cannot be written it says so, and `nes --saves` tries again, until the next game. A
 battery save of the wrong size for its game stops the game from starting, so that it is not replaced.
 
+NES in the launcher's Settings has the picture's shape, one of 24 palettes, the volume, mute and
+which button of the pad is which of the NES's, for each player; a button picked that is in use
+changes places with the other. The left stick always steers, and HOME's combinations stay; L or R
+with a job of its own does that as well when it is pressed with HOME.
+They are in `/sd/retro-go/config/nes.json`, `nes` reads them for every game, and what is not there or
+makes no sense is as TinyNES has it. A change is for the next game started.
+
 From a TinyNES checkout beside this one, the files are made with
 
 ```sh
@@ -293,8 +300,8 @@ FPGA's buffer holds. `tools/share_test.py` tests `/dev/share` and `/dev/random` 
 board, `tests/share/run.py` the code under them on the PC, and `tools/listen_test.py`, in
 Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
 cores on the PC, with a card and an FPGA that fail when asked, and `tests/play/run.py` what it
-does for a game and its saves, against a TinyNES that takes and sends them as the real one does. `tests/ssh/run.py` tests
-the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
+does for a game and its saves, against a TinyNES that takes and sends them as the real one does. `tests/nes/run.py`
+tests how `nes` reads its settings, and `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
 the board's server.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are

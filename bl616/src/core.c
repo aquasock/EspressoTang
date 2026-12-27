@@ -136,6 +136,7 @@ static void forget(void)
         s_files[i].count = s_sizes[i] = 0;
     s_file = FILE_CORE;
     s_resume = false;
+    play_settings(NULL);
 }
 
 static int go(void)
@@ -264,6 +265,8 @@ int core_command(int argc, char **argv)
         s_resume = true;
         return 0;
     }
+    if (!strcmp(argv[1], "settings") && argc == 3 && s_open)
+        return !play_settings(argv[2]);
     if (!strcmp(argv[1], "kept") && argc <= 3)
         return kept(argc, argv);
     if (!strcmp(argv[1], "stored")) {

@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "espresso.h"
+#include "nes_settings.h"
 
 #define CORE "/sd/cores/tinynes.core"
 #define PLAYER "/sd/cores/tinynes.play" // tools/player_file.py
@@ -281,6 +282,14 @@ int main(int argc, char **argv)
     if (resume && paths[STATE][0] == '-')
         return fail(argv[1], "it has no save state to resume");
 
+    static char json[4096], settings[2 * NES_SETTINGS_SIZE + 1];
+    uint8_t bytes[NES_SETTINGS_SIZE];
+    const long length = read_file(NES_SETTINGS, json, sizeof json - 1);
+    json[length > 0 ? length : 0] = 0;
+    nes_settings_read(json, bytes);
+    for (int i = 0; i < NES_SETTINGS_SIZE; i++)
+        sprintf(settings + 2 * i, "%02x", bytes[i]);
+
     snprintf(next, sizeof next, "/bin/nes\n--saves\n%s\n", launcher ? launcher : "");
     if (!launcher)
         next[strlen(next) - 1] = 0;
@@ -290,8 +299,8 @@ int main(int argc, char **argv)
         return fail(NEXT, strerror(errno));
     printf("Starting %s\nHold HOME and - in the game to come back.\n", strrchr(game, '/') + 1);
     fflush(stdout);
-    snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s%s", CORE, PLAYER, game, paths[BATTERY], paths[STATE],
-             resume ? "\nresume" : "");
+    snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s\nsettings %s%s", CORE, PLAYER, game, paths[BATTERY], paths[STATE],
+             settings, resume ? "\nresume" : "");
     if (!write_file("/dev/core", 0, request, strlen(request))) {
         const int why = errno;
         unlink(NEXT);
