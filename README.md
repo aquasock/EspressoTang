@@ -215,8 +215,8 @@ what was said meanwhile. `fbtest` shows a test picture until HOME or Ctrl-C.
 `play FILE.wav` plays a WAV file of 16 or 24 bits, as loud as Settings, Audio in the launcher
 has it, or `-v PERCENT`; with `-l` over and over without a gap; `play -t HZ` a tone. A program writes pairs of 16-bit samples to `/dev/dsp`,
 one program at a time, and sets the rate and volume by ioctl: `userland/c/espresso.h` has it for C.
-It comes from HDMI, from a Pmod I2S2 in PMOD0 and, left and right mixed, from the board's speaker. The speaker has a level
-of its own on top of the volume, Speaker in Settings, Audio, 50% unless changed and off at 0; it does not apply inside NES games.
+It comes from HDMI, from a Pmod I2S2 in PMOD0 and, left and right mixed, from the board's speaker. Volume in Settings,
+Audio, is for all three, in the launcher, in programs and in games.
 The speaker and the I2S2 need the core of log 64 or later in the FPGA's flash.
 
 Programs in C are in `userland/c`, a file each, and get newlib from the RISC-V GCC in

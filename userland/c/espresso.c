@@ -410,12 +410,11 @@ uint32_t pads_held(void)
 }
 
 // kernel/src/sound/mod.rs
-enum { SOUND_RATE = 0x5300, SOUND_VOLUME, SOUND_FINISH, SOUND_GAPS, SOUND_SPEAKER };
+enum { SOUND_RATE = 0x5300, SOUND_VOLUME, SOUND_FINISH, SOUND_GAPS };
 
 int sound_open(void) { return open("/dev/dsp", O_WRONLY); }
 bool sound_rate(int sound, unsigned rate) { return checked(call(IOCTL, sound, SOUND_RATE, rate, 0)) >= 0; }
 bool sound_volume(int sound, unsigned percent) { return checked(call(IOCTL, sound, SOUND_VOLUME, percent, 0)) >= 0; }
-bool sound_speaker(int sound, unsigned percent) { return checked(call(IOCTL, sound, SOUND_SPEAKER, percent, 0)) >= 0; }
 bool sound_finish(int sound) { return checked(call(IOCTL, sound, SOUND_FINISH, 0, 0)) >= 0; }
 
 unsigned sound_gaps(int sound)

@@ -50,8 +50,6 @@ int sound_open(void);
 #define SOUND_OWN_RATE 48828
 bool sound_rate(int sound, unsigned rate);
 bool sound_volume(int sound, unsigned percent);
-// The speaker's level, on top of the volume; 50 unless told.
-bool sound_speaker(int sound, unsigned percent);
 // Wait until all that was written is played.
 bool sound_finish(int sound);
 // How often it ran out while playing.

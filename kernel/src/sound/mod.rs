@@ -29,8 +29,10 @@ const STATUS: *const u32 = (BASE + 0x08) as *const u32;
 const DATA: *mut u32 = (BASE + 0x0c) as *mut u32;
 const SPEAKER: *mut u32 = (BASE + 0x1c) as *mut u32;
 const NAME: u32 = u32::from_be_bytes(*b"TNA1");
-/// With the pins, and the speaker's level.
+/// With the pins, and a level for the speaker, 0 after a reset.
 const WITH_SPEAKER: u32 = u32::from_be_bytes(*b"TNA2");
+/// The speaker as loud as the others: one volume is for all, as in TinyNES.
+const SPEAKER_FULL: u32 = 256;
 const PLAY: u32 = 1;
 const EMPTY: u32 = 2;
 /// Pairs the unit holds.
@@ -51,10 +53,6 @@ const VOLUME: u32 = 0x5301;
 const FINISH: u32 = 0x5302;
 /// How often there was nothing to play, but for the start and the end.
 const GAPS: u32 = 0x5303;
-/// The speaker's level, in percent of the volume.
-const LEVEL: u32 = 0x5304;
-/// Until it is set: at its most it is loud and rough.
-const LEVEL_FIRST: u32 = 50;
 
 struct Stream {
     waiting: Vec<[i16; 2]>,
@@ -79,11 +77,11 @@ fn control(value: u32) {
     unsafe { ptr::write_volatile(CTRL, value) };
 }
 
-/// Without one there is nothing to set.
-fn speaker(percent: u32) {
+/// An older core has none.
+fn speaker_on() {
     unsafe {
         if ptr::read_volatile(ID) == WITH_SPEAKER {
-            ptr::write_volatile(SPEAKER, convert::gain(percent) as u32);
+            ptr::write_volatile(SPEAKER, SPEAKER_FULL);
         }
     }
 }
@@ -193,7 +191,7 @@ impl Inode for SoundNode {
                 return Err(KError::Busy);
             }
             *there = Some(stream);
-            speaker(LEVEL_FIRST);
+            speaker_on();
             unsize!(Arc::new(Sound) => dyn Inode)
         };
         Ok(Some(sound))
@@ -261,11 +259,7 @@ impl Inode for Sound {
                 with(|stream| stream.gain = convert::gain(arg as u32));
                 Ok(0)
             }
-            LEVEL if arg <= 100 => {
-                speaker(arg as u32);
-                Ok(0)
-            }
-            VOLUME | LEVEL => Err(KError::InvalidArgument),
+            VOLUME => Err(KError::InvalidArgument),
             FINISH => {
                 wait(|stream| {
                     (stream.room() >= 2 * convert::MOST).then(|| {

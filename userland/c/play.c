@@ -33,17 +33,18 @@ static uint32_t little(const uint8_t *at, int bytes)
     return value;
 }
 
-// What Settings, Audio says: the volume, and the speaker's level is set.
-static unsigned set_volume(int sound)
+// What Settings, Audio says.
+static unsigned set_volume(void)
 {
     static char json[4096];
+    uint8_t settings[NES_SETTINGS_SIZE];
     FILE *file = fopen(ALL_SETTINGS, "rb");
     if (file) {
         json[fread(json, 1, sizeof json - 1, file)] = 0;
         fclose(file);
     }
-    sound_speaker(sound, percent_setting(json, SPEAKER_KEY, SPEAKER_DEFAULT));
-    return percent_setting(json, VOLUME_KEY, VOLUME_DEFAULT);
+    nes_settings_read("", json, settings);
+    return settings[NES_VOLUME];
 }
 
 static const char *put(int sound, size_t count)
@@ -202,10 +203,8 @@ int main(int argc, char **argv)
         printf("play: the sound: %s\n", strerror(errno));
         return 1;
     }
-    if (!given || volume >= 0) {
-        const unsigned set = given ? 0 : set_volume(sound);
-        sound_volume(sound, volume < 0 ? set : (unsigned)volume);
-    }
+    if (!given || volume >= 0)
+        sound_volume(sound, volume < 0 ? set_volume() : (unsigned)volume);
     if (hz) {
         const char *wrong = play_tone(sound, hz, seconds);
         if (wrong)
