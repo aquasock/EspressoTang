@@ -38,7 +38,6 @@ static uint32_t typed_key(void)
         case '\e': case '\b': case 0x7f: key = RG_KEY_B; break;
         case '\t': key = RG_KEY_START; break;
         case 'm': key = RG_KEY_MENU; break;
-        case 'o': key = RG_KEY_OPTION; break;
         case 'x': key = RG_KEY_X; break;
         }
     }
@@ -51,7 +50,7 @@ static uint32_t read_pads_and_keys(void)
     static const struct { uint32_t pad, key; } map[] = {
         {PAD_UP, RG_KEY_UP}, {PAD_RIGHT, RG_KEY_RIGHT}, {PAD_DOWN, RG_KEY_DOWN}, {PAD_LEFT, RG_KEY_LEFT},
         {PAD_MINUS, RG_KEY_SELECT}, {PAD_PLUS, RG_KEY_START}, {PAD_HOME, RG_KEY_MENU},
-        {PAD_ZL | PAD_ZR, RG_KEY_OPTION}, {PAD_A, RG_KEY_A}, {PAD_B, RG_KEY_B}, {PAD_X, RG_KEY_X},
+        {PAD_A, RG_KEY_A}, {PAD_B, RG_KEY_B}, {PAD_X, RG_KEY_X},
         {PAD_Y, RG_KEY_Y}, {PAD_L, RG_KEY_L}, {PAD_R, RG_KEY_R},
     };
     const uint32_t held = pads_held();

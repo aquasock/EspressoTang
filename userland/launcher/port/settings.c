@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Settings, the menu on X, ZL and ZR, and the menus in it. B and X close them.
+// Settings, the menu on HOME, and the menus in it. B and HOME close them.
 #include <rg_system.h>
 #include "nes_settings.h"
 
@@ -13,6 +13,20 @@ rg_gui_event_t start_screen_cb(rg_gui_option_t *option, rg_gui_event_t event);
 rg_gui_event_t toggle_tabs_cb(rg_gui_option_t *option, rg_gui_event_t event);
 rg_gui_event_t show_covers_cb(rg_gui_option_t *option, rg_gui_event_t event);
 rg_gui_event_t scroll_mode_cb(rg_gui_option_t *option, rg_gui_event_t event);
+rg_gui_event_t quit_cb(rg_gui_option_t *option, rg_gui_event_t event);
+
+static rg_gui_event_t reset_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event != RG_DIALOG_ENTER)
+        return RG_DIALOG_VOID;
+    if (rg_gui_confirm(_("Reset all settings?"), NULL, false))
+    {
+        rg_storage_delete(RG_BASE_PATH_CACHE);
+        rg_settings_reset();
+        rg_system_restart();
+    }
+    return RG_DIALOG_REDRAW;
+}
 
 static rg_gui_event_t open_general(rg_gui_option_t *option, rg_gui_event_t event)
 {
@@ -23,6 +37,8 @@ static rg_gui_event_t open_general(rg_gui_option_t *option, rg_gui_event_t event
         {0, _("Timezone"),     "-", RG_DIALOG_FLAG_NORMAL, &timezone_cb},
         {0, _("Language"),     "-", RG_DIALOG_FLAG_NORMAL, &language_cb},
         {0, _("Autostart"),    "-", RG_DIALOG_FLAG_NORMAL, &start_with_board_cb},
+        RG_DIALOG_SEPARATOR,
+        {0, _("Reset settings"), NULL, RG_DIALOG_FLAG_NORMAL, &reset_cb},
         RG_DIALOG_END,
     };
     rg_gui_dialog(option->label, options, 0);
@@ -208,6 +224,8 @@ void settings_menu(void)
         {0, _("GBA"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("Exult"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("VCMI"),    NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
+        RG_DIALOG_SEPARATOR,
+        {0, _("Quit"),    NULL, RG_DIALOG_FLAG_NORMAL, &quit_cb},
         RG_DIALOG_END,
     };
     rg_gui_dialog(_("Settings"), options, 0);

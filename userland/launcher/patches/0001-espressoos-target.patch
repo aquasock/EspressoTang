@@ -127,7 +127,7 @@ index b17a2f7..670a808 100644
  void rg_display_force_redraw(void);
  void rg_display_submit(const rg_surface_t *update, uint32_t flags);
 diff --git a/components/retro-go/rg_gui.c b/components/retro-go/rg_gui.c
-index 1dec0e1..2359b52 100644
+index 1dec0e1..4dd55dc 100644
 --- a/components/retro-go/rg_gui.c
 +++ b/components/retro-go/rg_gui.c
 @@ -116,9 +116,18 @@ void rg_gui_init(void)
@@ -192,14 +192,14 @@ index 1dec0e1..2359b52 100644
  }
  
 +#ifdef RG_TARGET_ESPRESSO
- void rg_gui_draw_icons(void)
++void rg_gui_draw_icons(void)
 +{
 +    rg_gui_draw_icons_at(0, C_SILVER);
 +}
 +
 +void rg_gui_draw_icons_at(int top, rg_color_t clock)
 +#else
-+void rg_gui_draw_icons(void)
+ void rg_gui_draw_icons(void)
 +#endif
  {
      rg_battery_t battery = rg_input_read_battery();
@@ -288,19 +288,7 @@ index 1dec0e1..2359b52 100644
  
      rg_gui_draw_status_bars();
      rg_gui_draw_dialog(title, options, options_count, sel);
-@@ -931,7 +995,11 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
-             else if (joystick & RG_KEY_DOWN) {
-                 if (++sel > options_count - 1) sel = 0;
-             }
-+#ifdef RG_TARGET_ESPRESSO
-+            else if (joystick & (RG_KEY_B|RG_KEY_OPTION|RG_KEY_MENU|RG_KEY_X)) { // X opens one too
-+#else
-             else if (joystick & (RG_KEY_B|RG_KEY_OPTION|RG_KEY_MENU)) {
-+#endif
-                 event = RG_DIALOG_CANCEL;
-             }
-             else if (joystick & RG_KEY_LEFT && callback) {
-@@ -991,6 +1059,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -991,6 +1055,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
              {
                  rg_display_force_redraw();
                  rg_gui_draw_status_bars();
@@ -310,7 +298,7 @@ index 1dec0e1..2359b52 100644
              }
              redraw = true;
          }
-@@ -1005,6 +1076,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
+@@ -1005,6 +1072,9 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const,
          rg_system_tick(0);
      }
  
@@ -320,7 +308,7 @@ index 1dec0e1..2359b52 100644
      rg_input_wait_for_key(joystick, false, 1000);
      rg_display_force_redraw();
      // free(shadow_options);
-@@ -1623,9 +1697,16 @@ static rg_gui_event_t led_indicator_cb(rg_gui_option_t *option, rg_gui_event_t e
+@@ -1623,9 +1693,16 @@ static rg_gui_event_t led_indicator_cb(rg_gui_option_t *option, rg_gui_event_t e
      return RG_DIALOG_VOID;
  }
  
@@ -337,7 +325,7 @@ index 1dec0e1..2359b52 100644
      {
          gui.show_clock = !gui.show_clock;
          rg_settings_set_boolean(NS_GLOBAL, SETTING_CLOCK, gui.show_clock);
-@@ -1635,7 +1716,10 @@ static rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t even
+@@ -1635,7 +1712,10 @@ static rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t even
      return RG_DIALOG_VOID;
  }
  
@@ -349,7 +337,7 @@ index 1dec0e1..2359b52 100644
  {
      const char utc_offsets[][10] = {"UTC-12:00", "UTC-11:00", "UTC-10:00", "UTC-09:00", "UTC-09:30", "UTC-08:00",
                                      "UTC-07:00", "UTC-06:00", "UTC-05:00", "UTC-04:00", "UTC-03:30", "UTC-03:00",
-@@ -1707,7 +1791,10 @@ static rg_gui_event_t theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
+@@ -1707,7 +1787,10 @@ static rg_gui_event_t theme_cb(rg_gui_option_t *option, rg_gui_event_t event)
      return RG_DIALOG_VOID;
  }
  
@@ -361,16 +349,6 @@ index 1dec0e1..2359b52 100644
  {
      int language_id = rg_localization_get_language_id();
  
-@@ -2077,7 +2164,9 @@ void rg_gui_about_menu(void)
-         {0, _("Target"), (char *)RG_TARGET_NAME, RG_DIALOG_FLAG_NORMAL, NULL},
-         {0, _("Website"), (char *)RG_PROJECT_WEBSITE, RG_DIALOG_FLAG_NORMAL, NULL},
-         RG_DIALOG_SEPARATOR,
-+        #ifndef RG_TARGET_ESPRESSO
-         {4, _("Options"), NULL, have_option_btn ? RG_DIALOG_FLAG_HIDDEN : RG_DIALOG_FLAG_NORMAL , NULL},
-+        #endif
-         // {1, _("View credits", NULL, RG_DIALOG_FLAG_NORMAL, NULL},
-         {2, _("Debug menu"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
-         {3, _("Reset settings"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
 diff --git a/components/retro-go/rg_gui.h b/components/retro-go/rg_gui.h
 index 1d16673..5eea2af 100644
 --- a/components/retro-go/rg_gui.h
@@ -444,6 +422,35 @@ index b49c05e..55a5b57 100644
  #endif
      return gamepad_state;
  }
+diff --git a/components/retro-go/rg_settings.c b/components/retro-go/rg_settings.c
+index 1f5aff6..d7ebf22 100644
+--- a/components/retro-go/rg_settings.c
++++ b/components/retro-go/rg_settings.c
+@@ -120,11 +120,24 @@ void rg_settings_commit(void)
+     rg_storage_commit();
+ }
+ 
++#ifdef RG_TARGET_ESPRESSO
++static int delete_settings_cb(const rg_scandir_t *file, void *arg)
++{
++    if (rg_extension_match(file->basename, "json"))
++        rg_storage_delete(file->path);
++    return RG_SCANDIR_CONTINUE;
++}
++#endif
++
+ void rg_settings_reset(void)
+ {
+     RG_LOGI("Clearing settings...\n");
++#ifdef RG_TARGET_ESPRESSO // The favorites and what was played last are there too, and stay
++    rg_storage_scandir(RG_BASE_PATH_CONFIG, delete_settings_cb, NULL, 0);
++#else
+     rg_storage_delete(RG_BASE_PATH_CONFIG);
+     rg_storage_mkdir(RG_BASE_PATH_CONFIG);
++#endif
+     if (config_root)
+     {
+         cJSON_Delete(config_root);
 diff --git a/components/retro-go/rg_storage.c b/components/retro-go/rg_storage.c
 index ae8dd68..214553e 100644
 --- a/components/retro-go/rg_storage.c
@@ -1143,7 +1150,7 @@ index 147c5f6..e334e87 100644
  &banner_doom,
  &banner_favorite,
 diff --git a/launcher/main/main.c b/launcher/main/main.c
-index c857b85..e8ed39e 100644
+index c857b85..22f2d57 100644
 --- a/launcher/main/main.c
 +++ b/launcher/main/main.c
 @@ -13,10 +13,15 @@
@@ -1304,7 +1311,7 @@ index c857b85..e8ed39e 100644
 +    return RG_DIALOG_VOID;
 +}
 +
-+static rg_gui_event_t quit_cb(rg_gui_option_t *option, rg_gui_event_t event)
++rg_gui_event_t quit_cb(rg_gui_option_t *option, rg_gui_event_t event)
 +{
 +    if (event == RG_DIALOG_ENTER)
 +    {
@@ -1329,28 +1336,22 @@ index c857b85..e8ed39e 100644
      if (!gui_get_current_tab())
          gui.selected_tab = 0;
      tab = gui_set_current_tab(gui.selected_tab);
-@@ -246,12 +363,20 @@ static void retro_loop(void)
-             }
-         }
+@@ -248,10 +365,14 @@ static void retro_loop(void)
  
-+#ifdef RG_TARGET_ESPRESSO
-+        if (joystick & (RG_KEY_MENU|RG_KEY_OPTION|RG_KEY_X))
-+#else
          if (joystick & (RG_KEY_MENU|RG_KEY_OPTION))
-+#endif
          {
++#ifdef RG_TARGET_ESPRESSO
++            settings_menu();
++#else
              if (joystick == RG_KEY_MENU)
                  rg_gui_about_menu();
              else
-+#ifdef RG_TARGET_ESPRESSO
-+                settings_menu();
-+#else
                  rg_gui_options_menu();
 +#endif
  
              gui_update_theme();
              gui_save_config();
-@@ -367,6 +492,12 @@ static void retro_loop(void)
+@@ -367,6 +488,12 @@ static void retro_loop(void)
          {
              rg_task_delay(10);
          }
@@ -1363,17 +1364,7 @@ index c857b85..e8ed39e 100644
      }
  }
  
-@@ -435,6 +566,9 @@ static void about_handler(rg_gui_option_t *dest)
-     #if defined(RG_ENABLE_NETWORKING) && RG_UPDATER_ENABLE
-     *dest++ = (rg_gui_option_t){0, _("Check for updates"), NULL, RG_DIALOG_FLAG_NORMAL, &updater_cb};
-     #endif
-+    #ifdef RG_TARGET_ESPRESSO
-+    *dest++ = (rg_gui_option_t){0, _("Quit"), NULL, RG_DIALOG_FLAG_NORMAL, &quit_cb};
-+    #endif
-     *dest++ = (rg_gui_option_t)RG_DIALOG_END;
- }
- 
-@@ -449,6 +583,10 @@ void app_main(void)
+@@ -449,6 +576,10 @@ void app_main(void)
      app = rg_system_init(32000, &handlers, NULL);
      app->configNs = "launcher";
      app->isLauncher = true;

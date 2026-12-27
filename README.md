@@ -224,9 +224,11 @@ one runs `nes GAME`, and after the game the launcher comes back at the same plac
 goes on from the game's save state, and Delete save erases its battery save but not that state;
 each can be chosen only if there is one. Its
 settings and lists are in `/sd/retro-go/config`, the settings as retro-go's JSON: `global.json` has
-what is one for all programs and `launcher.json` the launcher's own. Settings, on X, has the
+what is one for all programs and `launcher.json` the launcher's own. Settings, on HOME, has the
 menus. With "Autostart", in General there,
-the board starts with the launcher, and its Quit, or Ctrl-C at the console, leads to the shell.
+the board starts with the launcher, and Quit in Settings, or Ctrl-C at the console, leads to the shell.
+Reset settings, in General too, asks, erases all the settings, those of the NES's games with them, and starts the launcher
+again; the favourites, what was played last and the saves stay.
 
 | pad | keyboard or USB console | |
 |---|---|---|
@@ -234,8 +236,7 @@ the board starts with the launcher, and its Quit, or Ctrl-C at the console, lead
 | A | Enter | open, choose |
 | B | Esc or Backspace | back |
 | - and + | Shift-Tab and Tab | the tabs |
-| HOME | m | about, and Quit |
-| X, ZL or ZR | x or o | Settings; again to close it |
+| HOME | m | Settings; again to close it |
 
 `nes GAME` plays a `.nes`, or a `.zip` with one, of at most 2 MB on
 [TinyNES](https://github.com/aquasock/TinyNES), an FPGA core and a player that are on the card as

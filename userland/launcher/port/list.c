@@ -144,6 +144,6 @@ void list_draw(tab_t *tab)
     if (tab->preview)
         draw_cover(tab->preview);
     draw_about(tab);
-    rg_gui_draw_text(13, BAR_TOP, 0, "A Select   B Back   X Settings", C_WHITE, C_TRANSPARENT, 0);
+    rg_gui_draw_text(13, BAR_TOP, 0, "A Select   B Back   HOME Settings", C_WHITE, C_TRANSPARENT, 0);
     rg_gui_draw_icons_at(BAR_TOP, C_WHITE);
 }

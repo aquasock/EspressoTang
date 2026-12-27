@@ -18,7 +18,7 @@ import one_wire
 
 GAME = "/sd/media/nes/ launcher test.nes"     # the first in the list
 CONFIG = "/sd/retro-go/config"
-UP, DOWN, RIGHT, LEFT, ENTER, BACK, MENU, OPTIONS, SETTINGS = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"\r", b"\x1b", b"m", b"o", b"x"
+UP, DOWN, RIGHT, LEFT, ENTER, BACK, SETTINGS, X = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"\r", b"\x1b", b"m", b"x"
 
 results = []
 
@@ -78,9 +78,9 @@ def main():
         check("comes back to the same game", f"nes: {GAME}: not a NES game" in text, text)
         keys(b"", wait=11)
 
-        # Closed by X and by Esc, with what is behind it as it was.
+        # Closed by HOME and by Esc, and not opened by X, with what is behind it as it was.
         sh.pending = b""
-        keys(SETTINGS, SETTINGS, OPTIONS, OPTIONS, SETTINGS, BACK, wait=0.6)
+        keys(SETTINGS, SETTINGS, X, b"o", SETTINGS, BACK, wait=0.6)
         keys(SETTINGS, wait=0.6)
         for _ in range(10):                 # into each menu in it, and back
             keys(ENTER, BACK, DOWN, wait=0.4)
@@ -128,8 +128,8 @@ def main():
         sh.start("launcher back")
         keys(b"", wait=2)
 
-        keys(MENU, wait=0.8)
-        keys(UP, UP, UP, UP, UP)            # over the top, to Quit at the end
+        keys(SETTINGS, wait=0.8)
+        keys(UP)                            # over the top, to Quit at the end
         ser.write(ENTER)
         try:
             status, text = sh.finish(5)
@@ -204,10 +204,25 @@ def main():
             on.append(re.search(r'"SelectedTab":\s*(\d+)', sh.run(f"cat {CONFIG}/launcher.json")[1])[1])
         check("starts on the screen chosen, but not after a game", on == ["3", "3"], on)
 
+        # Reset settings, at General's end: No, and then Yes, which starts it again.
+        sh.run(f"echo '{{}}' > {CONFIG}/nes.json; echo '{GAME}' > {CONFIG}/favorite.txt")
+        start()
+        sh.pending = b""
+        keys(SETTINGS, ENTER, UP, ENTER, ENTER, BACK, BACK, wait=0.6)
+        there = sh.pending
+        keys(SETTINGS, ENTER, UP, ENTER, UP, wait=0.6)
+        keys(ENTER, wait=3)
+        there += sh.pending
+        ser.write(b"\x03")
+        sh.finish(5)
+        text = sh.run(f"ls {CONFIG}; cat {CONFIG}/*.json; cat {CONFIG}/favorite.txt")[1]
+        check("resets the settings alone, if told Yes", b"status=" not in there and "nes.json" not in text and GAME in text and
+              "recent.txt" in text and not re.search(r'"(Language|StartWithBoard|HideTab\.\w+)":\s*1\b|"StartTab":\s*"gb"', text), text)
+
         sh.run(f"cp /bin/ls {CONFIG}/launcher.json; echo '{{\"FontType\": ' > {CONFIG}/global.json")
         start()
-        keys(MENU, wait=0.8)
-        keys(UP, UP, UP, UP, UP)
+        keys(SETTINGS, wait=0.8)
+        keys(UP)
         ser.write(ENTER)
         try:
             status, text = sh.finish(5)
