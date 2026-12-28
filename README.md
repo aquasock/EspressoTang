@@ -227,7 +227,9 @@ under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick o
 `launcher` is [retro-go](https://github.com/ducalex/retro-go)'s, for choosing a game with a
 gamepad: a tab for each system there is a program for, favourites and what was played
 last. Games go into `/sd/media/nes`, `/sd/media/gb` and `/sd/media/gbc`, in folders if you like, and may be zipped; a cover is a
-PNG in `/sd/launcher_media/artwork/nes`, or `gb` or `gbc`, of the same name, shown up to 320x252 at twice its size. Choosing
+PNG in `/sd/launcher_media/artwork/nes`, or `gb` or `gbc`, of the same name, best up to 250x190, shown at twice its size.
+`tools/covers.py CARD`, with the card in the PC, gets the games' boxes from
+[libretro-thumbnails](https://github.com/libretro-thumbnails) for it; they belong to the games' publishers and are not in this repository. Choosing
 one runs `nes GAME` or `gbc GAME`, and after the game the launcher comes back at the same place. Resume game
 goes on from the game's save state, and Delete save erases its battery save but not that state;
 each can be chosen only if there is one. Its

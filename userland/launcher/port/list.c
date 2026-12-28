@@ -13,11 +13,10 @@
 #define GAMES_TOP 93            // 16 lines, in the middle of the dark part, 90 to 320
 #define GAMES_WIDTH 310
 #define GAMES_BOTTOM 317
-#define COVER_LEFT 350          // the panel's inside
-#define COVER_TOP 10
-#define COVER_WIDTH 280
-#define COVER_HEIGHT 220
-#define COVER_CUT 16            // a cover this much too high is cut, not made smaller
+#define COVER_LEFT 365          // in the middle of the panel, as large as tools/covers.py makes them
+#define COVER_TOP 25
+#define COVER_WIDTH 250
+#define COVER_HEIGHT 190
 #define ABOUT_LEFT 370
 #define ABOUT_TOP 256
 #define BAR_TOP 344
@@ -89,11 +88,10 @@ static void draw_cover(const rg_image_t *cover)
 {
     int width = cover->width, height = cover->height;
 
-    if (width <= COVER_WIDTH && height <= COVER_HEIGHT + COVER_CUT)
+    if (width <= COVER_WIDTH && height <= COVER_HEIGHT)
     {
-        int shown = RG_MIN(height, COVER_HEIGHT - 4);
-        rg_gui_copy_buffer(COVER_LEFT + (COVER_WIDTH - width) / 2, COVER_TOP + (COVER_HEIGHT - shown) / 2, width, shown,
-                           cover->stride, (const void *)((const char *)cover->data + (height - shown) / 2 * cover->stride), false);
+        rg_gui_copy_buffer(COVER_LEFT + (COVER_WIDTH - width) / 2, COVER_TOP + (COVER_HEIGHT - height) / 2, width, height,
+                           cover->stride, cover->data, false);
         return;
     }
     if (width * COVER_HEIGHT > height * COVER_WIDTH)
