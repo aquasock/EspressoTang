@@ -13,7 +13,7 @@
 //   core begin
 //   core add SECTOR COUNT ...   the file's places on the card, in order
 //   core program                and the places added from here on are of the
-//                               program to give the core's boot ROM,
+//                               program to give the core's boot ROM, if it has one,
 //   core game BYTES TAG         and of the game this asks for (play.h), whose
 //                               tag, 32 bits, EspressoOS chooses,
 //   core battery BYTES          and of what was saved in it before,
@@ -31,7 +31,7 @@
 //   core kept battery|state|clock     its bytes
 //   core stored                 forget them
 // If the file is no good, the FPGA has not been touched and EspressoOS gets a
-// line of plain text. If it fails later, the FPGA loads its flash. With a program
+// line of plain text. If it fails later, the FPGA loads its flash. With a game
 // "core go" lasts until the game is over, and then brings EspressoOS back.
 int core_command(int argc, char **argv);
 

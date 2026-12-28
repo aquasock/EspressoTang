@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// What nes.c and gbc.c have in common. NAME [--resume] GAME: play it in another core, from
+// What nes.c, gbc.c and snes.c have in common. NAME [--resume] GAME: play it in another core, from
 // its save state if so asked. The FPGA gets that core, so this system stops; it is back
 // when HOME and - are held in the game, or RECONFIG is pressed.
 // Then init starts `NAME --saves`, which puts what was saved on the card.
 //
-// Each defines, before this: NAME, SYSTEM, for what is said, CORE, PLAYER, and ROOM and
-// ROOM_SAID, the largest game; and after it what is below under "Its own".
+// Each defines, before this: NAME, SYSTEM, for what is said, CORE, PLAYER unless the core is
+// the whole console, and ROOM and ROOM_SAID, the largest game; and after it what is below under "Its own".
 #pragma once
 #include <errno.h>
 #include <fcntl.h>
@@ -41,6 +41,13 @@ static bool is_game(const uint8_t start[START]);
 static const char *folder_of(const char *game);
 static void settings_text(char *to, size_t size);
 static bool has_clock(void);
+#ifdef PLAYER
+#define made_of(game, why) (game)
+#else
+#define PLAYER "-"
+// The file that the core gets for the game, or why there is none.
+static const char *made_of(const char *game, const char **why);
+#endif
 
 // The launcher gives itself here, to be started again after the game.
 static const char *launcher;
@@ -295,7 +302,7 @@ int main(int argc, char **argv)
         return fail(argv[1], "larger than the " ROOM_SAID " there is room for");
     if (stat(CORE, &is) < 0)
         return fail(CORE, strerror(errno));
-    if (stat(PLAYER, &is) < 0)
+    if (PLAYER[0] != '-' && stat(PLAYER, &is) < 0)
         return fail(PLAYER, strerror(errno));
     // What could not be stored before is lost from here on.
     saves(true);
@@ -308,6 +315,9 @@ int main(int argc, char **argv)
     if (resume && paths[STATE][0] == '-')
         return fail(argv[1], "it has no save state to resume");
 
+    const char *wrong = NULL, *made = made_of(game, &wrong);
+    if (wrong)
+        return fail(argv[1], wrong);
     static char settings[129];
     settings_text(settings, sizeof settings);
 
@@ -321,8 +331,8 @@ int main(int argc, char **argv)
         return fail(NEXT, strerror(errno));
     printf("Starting %s\nHold HOME and - in the game to come back.\n", strrchr(game, '/') + 1);
     fflush(stdout);
-    snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s\nsettings %s%s%s%s", CORE, PLAYER, game, paths[BATTERY], paths[STATE],
-             settings, resume ? "\nresume" : "", has_clock() && paths[CLOCK][0] != '-' ? "\nclock " : "",
+    snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s\nof %s\nsettings %s%s%s%s", CORE, PLAYER, made, paths[BATTERY], paths[STATE],
+             game, settings, resume ? "\nresume" : "", has_clock() && paths[CLOCK][0] != '-' ? "\nclock " : "",
              has_clock() && paths[CLOCK][0] != '-' ? paths[CLOCK] : "");
     if (!write_file("/dev/core", 0, request, strlen(request))) {
         const int why = errno;

@@ -297,7 +297,7 @@ retro-go has in it, and so has the launcher:
 
 - the logos and banners of its default theme, and an hourglass from icons8.com, free
   to use as its file says
-- cJSON, lodepng and miniz, below
+- cJSON, lodepng and miniz, below; `snes` has miniz too, from the same place
 
 cJSON:
 

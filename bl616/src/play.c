@@ -30,10 +30,27 @@
 #define PRESS_MS 40     // how often a button is said to be held; it is let go after 250
 #define RESUME_MS 5000  // for the player to load the state
 
+// TinySNES's frames, as its fpga/snes/src/iosys/iosys_bl616.v takes them.
+#define FRAME_PADS 0x03     // from it: two words; the first's highest bit is HOME and -
+#define FRAME_HOLD 0x06     // in reset, to be loaded, or not
+#define FRAME_GAME 0x07
+#define FRAME_DESK 0x08     // TinyTang's, over the picture, or not
+#define FRAME_SAVE 0x18     // to the cartridge's memory: three bytes of address, and the data
+#define FRAME_SAVED 0x19    // from it: the address and how many; then the data and a sum
+#define FRAME_MAP 0x1a
+#define FRAME_PICTURE 0x1b
+#define FRAME_VOLUME 0x1c
+#define FRAME_DATA 1024u
+#define SAVE_DATA 250u
+#define HOLD_MS 50          // until it is in reset
+#define DRAIN_MS 500        // until the last of the game is in its memory
+#define SAVED_MS 200        // for an answer
+#define CHOSEN 10           // the settings: play.h
+
 static volatile bool s_playing;
 static head_t s_program;
 static uint32_t s_game_size, s_game_crc;
-static bool s_resume;
+static bool s_resume, s_player;
 
 // In the order of KEPT_: what the card has, for the player.
 static const unsigned s_file_of[KEPT] = { FILE_BATTERY, FILE_STATE, FILE_CLOCK };
@@ -151,12 +168,42 @@ static bool sum(source_t *s, uint32_t size, uint32_t *crc)
     return true;
 }
 
-const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume)
+static uint8_t *s_room; // for the battery save, had before the game so that there is one after it
+
+static const char *whole_check(uint8_t *part, const uint32_t *sizes)
+{
+    source_t s;
+    s_game_size = sizes[FILE_GAME];
+    if (s_game_size == 0 || s_game_size > PLAY_WHOLE_MOST)
+        return "the game is empty or too large";
+    if (s_settings_size != CHOSEN)
+        return "it is not known how the game is to be played";
+    // The game's own sum is not sent: only whether the card has all of it counts.
+    file_open(&s, FILE_GAME, part);
+    if (!sum(&s, s_game_size, &s_game_crc))
+        return "the game cannot be read";
+    play_forget();
+    const uint32_t save = s_settings[CHOSEN - 1] << 10;
+    s_give_size[KEPT_BATTERY] = sizes[FILE_BATTERY];
+    if (sizes[FILE_BATTERY] && sizes[FILE_BATTERY] != save)
+        return "the save on the card is not this game's";
+    file_open(&s, FILE_BATTERY, part);
+    if (!sum(&s, sizes[FILE_BATTERY], &s_give_crc[KEPT_BATTERY]))
+        return "the save cannot be read";
+    free(s_room);
+    s_room = save ? play_memory(save) : NULL;
+    return save && !s_room ? "there is no memory for the battery save" : NULL;
+}
+
+const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume, bool player)
 {
     s_resume = resume;
+    s_player = player;
     const uint32_t game_size = sizes[FILE_GAME];
     source_t s;
     uint32_t crc;
+    if (!player)
+        return whole_check(part, sizes);
     if (!program_open(&s, part, &s_program) || s_program.size == 0 || s_program.size > PROGRAM_MOST)
         return "the player's file is not one";
     if (!sum(&s, s_program.size, &crc))
@@ -545,6 +592,185 @@ static const char *start(uint8_t *part, bool *gone)
     return resumed ? NULL : "the save state could not be resumed";
 }
 
+// ---- A core that is the whole console.
+
+static void frame(unsigned type, const void *data, unsigned len)
+{
+    const uint8_t head[] = { 0xaa, (len + 1) >> 8, len + 1, type };
+    play_write(head, sizeof(head));
+    play_write(data, len);
+}
+
+// The type of the frame that ends here, with what is in it in s_reply, or 0.
+static uint8_t s_reply[SAVE_DATA + 2];
+static unsigned s_reply_len;
+
+static unsigned hear_frame(void)
+{
+    for (int byte; (byte = hear()) >= 0;) {
+        if (s_heard.left) {
+            s_reply[s_reply_len++] = byte;
+            if (--s_heard.left)
+                continue;
+            s_heard.frame_ms = play_ms();
+            return s_heard.head[3];
+        }
+        if (s_heard.head_len == 0 && byte != 0xaa)
+            continue;
+        s_heard.head[s_heard.head_len++] = byte;
+        if (s_heard.head_len < sizeof(s_heard.head))
+            continue;
+        s_heard.head_len = 0;
+        s_reply_len = 0;
+        const unsigned len = (s_heard.head[1] << 8 | s_heard.head[2]) - 1u;
+        if (byte == FRAME_PADS ? len == 4 : byte == 0x21 ? len == 6 : byte == FRAME_SAVED && len > 2 && len <= sizeof(s_reply))
+            s_heard.left = len;
+    }
+    return 0;
+}
+
+static bool wait_frame(unsigned type, uint32_t ms)
+{
+    const uint32_t start = play_ms();
+    do {
+        for (unsigned got; (got = hear_frame());)
+            if (got == type)
+                return true;
+        core_wait(1);
+    } while (play_ms() - start <= ms);
+    return false;
+}
+
+static void hold_core(bool held)
+{
+    frame(FRAME_HOLD, &(uint8_t){ held }, 1);
+    core_wait(HOLD_MS);
+}
+
+// All that the cartridge's battery keeps, to s_room. The core answers only while it is held.
+static bool read_save(uint32_t size)
+{
+    for (uint32_t at = 0; at < size;) {
+        const unsigned n = size - at < SAVE_DATA ? size - at : SAVE_DATA;
+        const uint8_t ask[] = { at >> 16, at >> 8, at, n };
+        for (int attempt = 0;; attempt++) {
+            if (attempt == TRIES)
+                return false;
+            if (attempt) {
+                // An answer that is only late must not pass for the next one's.
+                core_wait(SAVED_MS);
+                while (hear_frame())
+                    ;
+            }
+            frame(FRAME_SAVED, ask, sizeof(ask));
+            if (!wait_frame(FRAME_SAVED, SAVED_MS) || s_reply_len != n + 2)
+                continue;
+            uint16_t crc = 0xffff;
+            for (int i = -1; i < (int)n; i++) {
+                crc ^= (i < 0 ? FRAME_SAVED : s_reply[i]) << 8;
+                for (int bit = 0; bit < 8; bit++)
+                    crc = crc << 1 ^ (crc & 0x8000 ? 0x1021 : 0);
+            }
+            if (crc == (s_reply[n] << 8 | s_reply[n + 1]))
+                break;
+        }
+        memcpy(s_room + at, s_reply, n);
+        at += n;
+    }
+    return true;
+}
+
+// The card's save, or as a new cartridge's memory is; read back, as the frames have no sum.
+static const char *write_save(uint8_t *part, uint32_t size)
+{
+    uint8_t data[3 + SAVE_DATA];
+    for (int attempt = 0; attempt < TRIES; attempt++) {
+        source_t s;
+        uint32_t crc = 0;
+        file_open(&s, FILE_BATTERY, part);
+        for (uint32_t at = 0; at < size;) {
+            const unsigned n = size - at < SAVE_DATA ? size - at : SAVE_DATA;
+            data[0] = at >> 16;
+            data[1] = at >> 8;
+            data[2] = at;
+            if (!s_give_size[KEPT_BATTERY])
+                memset(data + 3, 0xff, n);
+            else if (!source_take(&s, data + 3, n))
+                return "the save cannot be read";
+            crc = crc32_update(crc, data + 3, n);
+            frame(FRAME_SAVE, data, 3 + n);
+            at += n;
+        }
+        if (read_save(size) && crc32_update(0, s_room, size) == crc) {
+            s_give_crc[KEPT_BATTERY] = crc;
+            return NULL;
+        }
+    }
+    return "the core has not got the save whole";
+}
+
+static const char *whole_start(uint8_t *part, bool *gone)
+{
+    static uint8_t some[FRAME_DATA];
+    const uint32_t save = s_settings[CHOSEN - 1] << 10;
+    source_t s;
+    if (!wait_frame(FRAME_PADS, START_MS))
+        return "the core has not started";
+    if (!card_take())
+        return "the card does not answer";
+    play_say("TinySNES is given the game");
+    frame(FRAME_MAP, s_settings, 6);
+    frame(FRAME_PICTURE, s_settings + 6, 1);
+    frame(FRAME_VOLUME, s_settings + 7, 2);
+    frame(FRAME_DESK, "", 1);
+    hold_core(true);
+    file_open(&s, FILE_GAME, part);
+    for (uint32_t left = s_game_size; left;) {
+        const uint32_t n = left < sizeof(some) ? left : sizeof(some);
+        if (!source_take(&s, some, n))
+            return "the card cannot be read";
+        frame(FRAME_GAME, some, n);
+        left -= n;
+        core_wait(0);
+    }
+    core_wait(DRAIN_MS);
+    if (save) {
+        const char *wrong = write_save(part, save);
+        if (wrong)
+            return wrong;
+    }
+    // After RECONFIG, EspressoOS needs the card.
+    card_give();
+    hold_core(false);
+    frame(FRAME_DESK, "", 1);
+    play_say("TinySNES runs");
+    s_heard.frame_ms = play_ms();
+    for (;;) {
+        for (unsigned type; (type = hear_frame());) {
+            if (type != FRAME_PADS || !(s_reply[0] & 0x80))
+                continue;
+            play_say("TinySNES is left");
+            hold_core(true);
+            if (!save)
+                return NULL;
+            if (!read_save(save))
+                return "the battery save could not be read";
+            // One that is as it was is not news.
+            const uint32_t crc = crc32_update(0, s_room, save);
+            if (crc != s_give_crc[KEPT_BATTERY]) {
+                s_kept[KEPT_BATTERY] = (kept_t){ s_room, save, crc };
+                s_room = NULL;
+            }
+            return NULL;
+        }
+        if (play_ms() - s_heard.frame_ms > GONE_MS) {
+            *gone = true;
+            return NULL;
+        }
+        core_wait(1);
+    }
+}
+
 const char *play_run(uint8_t *part, bool *flash)
 {
     bool gone = false;
@@ -553,7 +779,9 @@ const char *play_run(uint8_t *part, bool *flash)
     play_uart(true);
     saving_stop();
     memset(s_lost, 0, sizeof(s_lost));
-    const char *wrong = start(part, &gone);
+    const char *wrong = s_player ? start(part, &gone) : whole_start(part, &gone);
+    free(s_room);
+    s_room = NULL;
     saving_stop();
     if (!wrong && (s_lost[KEPT_BATTERY] || s_lost[KEPT_CLOCK]))
         wrong = "there was no memory for the battery save";

@@ -4,6 +4,7 @@
 #include "music.h"
 #include "gbc_settings.h"
 #include "nes_settings.h"
+#include "snes_settings.h"
 
 // In components/retro-go/rg_gui.c. They keep what is set in global.json.
 rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t event);
@@ -97,9 +98,10 @@ static rg_gui_event_t open_audio(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
-// What `nes` and `gbc` read for each game; what is as the player has it is not written.
+// What `nes`, `gbc` and `snes` read for each game; what is as the player has it is not written.
 #define NES "nes"
 #define GBC "gbc" // and the Game Boy's
+#define SNES "snes"
 
 static int chosen_of(const char *file, const char *key, const char *const *names, int count, int otherwise)
 {
@@ -155,21 +157,31 @@ static rg_gui_event_t gbc_colours_cb(rg_gui_option_t *option, rg_gui_event_t eve
     return choose(option, event, GBC, "Colours", gbc_colours, GBC_COLOURS, gbc_defaults[GBC_COLOUR]);
 }
 
+static rg_gui_event_t snes_shape_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    return choose(option, event, SNES, "Shape", snes_shapes, SNES_SHAPES, snes_defaults[SNES_SHAPE]);
+}
+
+static rg_gui_event_t snes_lines_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    return choose(option, event, SNES, "Lines", snes_lines, 2, snes_defaults[SNES_LINES]);
+}
+
 // The buttons of a player of a system: which one of the pad each is. An option's arg is
-// 8 times the place here, and the button.
-#define BUTTONS 8
+// 16 times the place here, and the button.
+#define BUTTONS 16
 static const struct
 {
     const char *file, *key; // which the button's name follows
     const char *const *names, *const *pad;
-    int pad_count;
+    int count, pad_count;
     const uint8_t *defaults;
 } players[] = {
-    {NES, "Pad1.", nes_buttons, nes_pad_buttons, NES_PAD_BUTTONS, nes_defaults},
-    {NES, "Pad2.", nes_buttons, nes_pad_buttons, NES_PAD_BUTTONS, nes_defaults + NES_BUTTONS},
-    {GBC, "Pad.", gbc_buttons, gbc_pad_buttons, GBC_PAD_BUTTONS, gbc_defaults + GBC_MAP},
+    {NES, "Pad1.", nes_buttons, nes_pad_buttons, NES_BUTTONS, NES_PAD_BUTTONS, nes_defaults},
+    {NES, "Pad2.", nes_buttons, nes_pad_buttons, NES_BUTTONS, NES_PAD_BUTTONS, nes_defaults + NES_BUTTONS},
+    {GBC, "Pad.", gbc_buttons, gbc_pad_buttons, GBC_BUTTONS, GBC_PAD_BUTTONS, gbc_defaults + GBC_MAP},
+    {SNES, "Pad.", snes_buttons, snes_pad_buttons, SNES_BUTTONS, SNES_BUTTONS, snes_defaults + SNES_PAD},
 };
-_Static_assert(NES_BUTTONS == BUTTONS && GBC_BUTTONS == BUTTONS, "eight each");
 
 static const char *button_key(int place)
 {
@@ -198,7 +210,7 @@ static rg_gui_event_t button_cb(rg_gui_option_t *option, rg_gui_event_t event)
         const int picked = rg_gui_dialog(option->label, options, had);
         if (picked != RG_DIALOG_CANCELLED && picked != had)
         {
-            for (int other = first; other < first + BUTTONS; other++)
+            for (int other = first; other < first + player->count; other++)
                 if (button_chosen(other) == picked)
                     rg_settings_set_string(player->file, button_key(other), player->pad[had]);
             rg_settings_set_string(player->file, button_key(place), player->pad[picked]);
@@ -213,7 +225,7 @@ static rg_gui_event_t button_defaults_cb(rg_gui_option_t *option, rg_gui_event_t
 {
     if (event != RG_DIALOG_ENTER)
         return RG_DIALOG_VOID;
-    for (int place = option->arg; place < option->arg + BUTTONS; place++)
+    for (int place = option->arg; place < option->arg + players[option->arg / BUTTONS].count; place++)
         rg_settings_delete(players[place / BUTTONS].file, button_key(place));
     return RG_DIALOG_REDRAW;
 }
@@ -223,13 +235,13 @@ static rg_gui_event_t open_buttons(rg_gui_option_t *option, rg_gui_event_t event
 {
     if (event != RG_DIALOG_ENTER)
         return RG_DIALOG_VOID;
-    const int first = option->arg * BUTTONS;
+    const int first = option->arg * BUTTONS, count = players[option->arg].count;
     rg_gui_option_t options[BUTTONS + 3];
-    for (int i = 0; i < BUTTONS; i++)
+    for (int i = 0; i < count; i++)
         options[i] = (rg_gui_option_t){first + i, players[option->arg].names[i], "-", RG_DIALOG_FLAG_NORMAL, &button_cb};
-    options[BUTTONS] = (rg_gui_option_t)RG_DIALOG_SEPARATOR;
-    options[BUTTONS + 1] = (rg_gui_option_t){first, _("Defaults"), NULL, RG_DIALOG_FLAG_NORMAL, &button_defaults_cb};
-    options[BUTTONS + 2] = (rg_gui_option_t)RG_DIALOG_END;
+    options[count] = (rg_gui_option_t)RG_DIALOG_SEPARATOR;
+    options[count + 1] = (rg_gui_option_t){first, _("Defaults"), NULL, RG_DIALOG_FLAG_NORMAL, &button_defaults_cb};
+    options[count + 2] = (rg_gui_option_t)RG_DIALOG_END;
     rg_gui_dialog(option->label, options, 0);
     return RG_DIALOG_REDRAW;
 }
@@ -263,6 +275,20 @@ static rg_gui_event_t open_gbc(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
+static rg_gui_event_t open_snes(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event != RG_DIALOG_ENTER)
+        return RG_DIALOG_VOID;
+    const rg_gui_option_t options[] = {
+        {0, _("Aspect ratio"), "-", RG_DIALOG_FLAG_NORMAL, &snes_shape_cb},
+        {0, _("Extra lines"),  "-", RG_DIALOG_FLAG_NORMAL, &snes_lines_cb},
+        {3, _("Buttons"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_buttons},
+        RG_DIALOG_END,
+    };
+    rg_gui_dialog(option->label, options, 0);
+    return RG_DIALOG_REDRAW;
+}
+
 // The others have nothing so far, and a menu does not work without an entry.
 static rg_gui_event_t open_menu(rg_gui_option_t *option, rg_gui_event_t event)
 {
@@ -281,7 +307,7 @@ void settings_menu(void)
         {0, _("Audio"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_audio},
         {0, _("Input"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("NES"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_nes},
-        {0, _("SNES"),    NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
+        {0, _("SNES"),    NULL, RG_DIALOG_FLAG_NORMAL, &open_snes},
         {0, _("GBC"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_gbc},
         {0, _("GBA"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("Exult"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},

@@ -4,7 +4,7 @@
 
     tools/covers.py CARD [--system nes] [--replace] [--full]
 
-For each game in CARD/media/nes, gb and gbc without a cover its box is taken
+For each game in CARD/media/nes, gb, gbc and snes without a cover its box is taken
 from the collection github.com/libretro-thumbnails, by its name, made to fit the
 launcher's panel and stored in CARD/launcher_media/artwork. --replace makes those
 that are there again; --full keeps all colours, at three times the size. What was
@@ -29,7 +29,8 @@ from PIL import Image
 CACHE = pathlib.Path(__file__).resolve().parent.parent / "build/covers"
 SYSTEMS = {"nes": "Nintendo_-_Nintendo_Entertainment_System",
            "gb": "Nintendo_-_Game_Boy",
-           "gbc": "Nintendo_-_Game_Boy_Color"}
+           "gbc": "Nintendo_-_Game_Boy_Color",
+           "snes": "Nintendo_-_Super_Nintendo_Entertainment_System"}
 WIDTH, HEIGHT = 250, 190        # COVER_WIDTH and COVER_HEIGHT in port/list.c
 AT_ONCE = 12
 
@@ -51,6 +52,24 @@ OTHERS = {
     # A new edition of it.
     "Ninja JaJaMaru - The Great World Adventure DX (USA, Europe) (Ninja JaJaMaru Retro Collection) (Switch)":
         ("gb", "Oira Jajamaru! Sekai Daibouken (Japan)"),
+    "(Hack) Chrono Trigger Plus": ("snes", "Chrono Trigger (USA)"),
+    "(Hack) Dragon Quest 3": ("snes", "Dragon Quest III - Soshite Densetsu e... (Japan)"),
+    "(Hack) Dragon Quest I & II (Japan) [En by RPGOne v2.0] (Dragon Warrior Version)": ("snes", "Dragon Quest I _ II (Japan)"),
+    "(Hack) Dragon Quest V - Tenkuu no Hanayome (Japan) (Translated)": ("snes", "Dragon Quest V - Tenkuu no Hanayome (Japan)"),
+    "(Hack) Dragon Quest VI - Maboroshi no Daichi (Japan) (Translated)": ("snes", "Dragon Quest VI - Maboroshi no Daichi (Japan)"),
+    "(Hack) MaternalBound Redux": ("snes", "EarthBound (USA)"),
+    "(Hack) New Super Mario World": ("snes", "Super Mario World (USA)"),
+    "(Hack) New Super Mario World 2 - Around The World": ("snes", "Super Mario World (USA)"),
+    "(Hack) Super Mario RPG Revolution v5.0": ("snes", "Super Mario RPG - Legend of the Seven Stars (USA)"),
+    "(Hack) Super Mario World - Return to Dinosaur Land": ("snes", "Super Mario World (USA)"),
+    "(Hack) Super Metroid Redux": ("snes", "Super Metroid - Redux (USA)"),
+    "(Hack) The Legend of Zelda - A Link to the Past - Parallel Worlds v1.23": ("snes", "Legend of Zelda, The - A Link to the Past (USA)"),
+    "(Hack) The Legend of Zelda - A Link to the Past DX": ("snes", "Legend of Zelda, The - A Link to the Past - Redux (USA)"),
+    "(Hack) Yoshis Strange Quest v1.3": ("snes", "Super Mario World (USA)"),
+    "River City Girls Zero (World) (Switch) (RCG Translation)": ("snes", "River City Girls Zero (USA) (RCG Translation, Switch)"),
+    "Star Fox 2 (USA, Europe) (Classic Mini, Switch Online)": ("snes", "Star Fox 2 (USA, Europe)"),
+    "eb_msu1": ("snes", "EarthBound (USA)"),
+    "loz3-dx": ("snes", "Legend of Zelda, The - A Link to the Past - Redux (USA)"),
 }
 
 
@@ -134,7 +153,7 @@ def main():
             return game, None, str(error)
 
     for system in args.system or SYSTEMS:
-        endings = {".zip", f".{system}"} | ({".gb"} if system == "gbc" else set())
+        endings = {".zip", f".{system}"} | {"gbc": {".gb"}, "snes": {".sfc", ".smc"}}.get(system, set())
         # The launcher looks for a cover by the file's name, whatever folder it is in.
         games = sorted({path.stem for path in (args.card / "media" / system).rglob("*")
                         if path.suffix.lower() in endings and not path.name.startswith(".")})

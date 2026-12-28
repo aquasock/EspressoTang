@@ -9,7 +9,7 @@
 
 include common.mk
 
-PROGRAMS   := fbtest gbc nes play
+PROGRAMS   := fbtest gbc nes play snes
 CFLAGS     += -Wall -Wextra -Werror
 
 .PHONY: all
@@ -27,5 +27,22 @@ $(BUILD)/%.o: %.c Makefile common.mk
 $(BUILD)/%.o: %.S Makefile common.mk
 	@mkdir -p $(@D)
 	$(CC) $(FLAGS) -c -o $@ $<
+
+# For zips, from retro-go, which the launcher is made of.
+LAUNCHER   := $(ROOT)/build/launcher
+MINIZ      := $(LAUNCHER)/retro-go/components/retro-go/libs/miniz
+ZIP        := -I$(MINIZ) -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_DEFLATE_APIS -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_ZLIB_APIS
+
+$(LAUNCHER)/got: $(wildcard ../launcher/get.sh ../launcher/patches/* ../launcher/port/*.*)
+	$(MAKE) -C ../launcher BUILD=$(LAUNCHER) $@
+
+$(BUILD)/snes.o: CFLAGS += $(ZIP)
+$(BUILD)/snes.o: $(LAUNCHER)/got
+
+$(BUILD)/miniz.o: $(LAUNCHER)/got Makefile common.mk
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(ZIP) -w -c -o $@ $(MINIZ)/miniz.c
+
+$(BUILD)/bin/snes: $(BUILD)/miniz.o
 
 -include $(wildcard $(BUILD)/*.d)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run what the BL616 does to play a game, bl616/src/play.c, on the PC, against
-a TinyNES or TinyGBC that takes programs as its boot ROM does.
+a TinyNES or TinyGBC that takes programs as its boot ROM does, and a TinySNES that takes frames.
 
     tests/play/run.py             with a link, a card and a user that do as asked
     tests/play/run.py --mutants   show that planted bugs are caught
@@ -25,11 +25,11 @@ import player_file  # noqa: E402
 MUTANTS = [
     ("play.c", "if (crc != s_program.crc)", "if (false)"),
     ("play.c", "game_size > PLAY_GAME_MOST", "false"),
-    ("play.c", "attempt == TRIES", "true"),
-    ("play.c", "attempt == TRIES", "false"),
+    ("play.c", "answer != NAK || attempt == TRIES", "true"),
+    ("play.c", "answer != NAK || attempt == TRIES", "answer != NAK"),
     ("play.c", "return NAK; // and this was why", "return 0;"),
     ("play.c", "return reply(CHECK_MS) ? ", "return false ? "),
-    ("play.c", "    // After RECONFIG, EspressoOS needs the card.\n    card_give();\n", ""),
+    ("play.c", "    card_give();\n    const bool resumed", "    const bool resumed"),
     ("play.c", '"TinyGBC "', '"TinyXXX "'),
     ("play.c", '{ "WANT ", "SETTINGS WANT ", "LOAD", NULL }', '{ "WANT ", "LOAD", NULL }'),
     ("play.c", "FILE_STATE, FILE_CLOCK }", "FILE_CLOCK, FILE_STATE }"),
@@ -71,7 +71,6 @@ MUTANTS = [
     ("play.c", "s_heard.head[3] == 0x20 && hear_text(byte)", "hear_text(byte)"),
     ("play.c", "    saving_stop();\n    memset(s_lost", "    memset(s_lost"),
     ("play.c", "    s_settings_size = 0;\n", ""),
-    ("core.c", "!s_files[FILE_PROGRAM].count != !s_files[FILE_GAME].count", "false"),
     ("core.c", "s_files[i].count = s_sizes[i] = 0;", "s_files[0].count = 0;"),
     ("core.c", "        s_busy = false;\n        bool flash;", "        bool flash;"),
     ("core.c", "    s_resume = false;\n", ""),
@@ -90,6 +89,25 @@ MUTANTS = [
     ("play.c", "while (!answered && play_ms() - start < RESUME_MS) {", "while (play_ms() - start < RESUME_MS) {"),
     ("play.c", 'answered && strstr(s_heard.line, "LOAD OK")', "answered"),
     ("play.c", "answer, PRESS_MS, 0)", "answer, 10 * PRESS_MS, 0)"),
+    ("play.c", "s_game_size > PLAY_WHOLE_MOST", "false"),
+    ("play.c", "if (s_settings_size != CHOSEN)", "if (false)"),
+    ("play.c", "sizes[FILE_BATTERY] != save", "false"),
+    ("play.c", "return save && !s_room ?", "return false ?"),
+    ("play.c", "len == 4 : byte == 0x21", "true : byte == 0x21"),
+    ("play.c", "if (attempt == TRIES)\n                return false;", "if (attempt == 1)\n                return false;"),
+    ("play.c", "                while (hear_frame())\n                    ;\n", ""),
+    ("play.c", "if (crc == (s_reply[n] << 8 | s_reply[n + 1]))", "if (true)"),
+    ("play.c", "memset(data + 3, 0xff, n);", "memset(data + 3, 0, n);"),
+    ("play.c", "if (read_save(size) && crc32_update(0, s_room, size) == crc) {", "if (read_save(size)) {"),
+    ("play.c", "    frame(FRAME_MAP, s_settings, 6);\n", ""),
+    ("play.c", "    frame(FRAME_VOLUME, s_settings + 7, 2);\n", ""),
+    ("play.c", "    core_wait(DRAIN_MS);\n", ""),
+    ("play.c", "    card_give();\n    hold_core(false);", "    hold_core(false);"),
+    ("play.c", 'play_say("TinySNES is left");\n            hold_core(true);', 'play_say("TinySNES is left");'),
+    ("play.c", "if (crc != s_give_crc[KEPT_BATTERY]) {", "if (true) {"),
+    ("play.c", "            *gone = true;\n            return NULL;", "            return NULL;"),
+    ("play.c", "!(s_reply[0] & 0x80)", "!(s_reply[1] & 0x80)"),
+    ("core.c", "(s_files[FILE_PROGRAM].count && !s_files[FILE_GAME].count)", "false"),
 ]
 PROGRAM_AT = 0x40000000
 CLOCK_AT = 0x40380a40
@@ -351,6 +369,105 @@ class Player:
         return data
 
 
+def crc16(data):
+    crc = 0xffff
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = (crc << 1 ^ (0x1021 if crc & 0x8000 else 0)) & 0xffff
+    return crc
+
+
+class Whole:
+    """TinySNES, as its iosys_bl616.v has it: frames both ways, and the cartridge's memory
+    only while it is held in reset."""
+    box, pads = {}, []
+
+    def __init__(self, now, **ways):
+        self.now, self.ways, self.out, self.input = now, ways, [], b""
+        self.held, self.game = False, b""
+        self.memory = bytearray(random.Random(3).randbytes(1 << 17))
+        self.settings, self.log, self.asked = {}, [], 0
+        self.next_pads, self.next_report = now + 700, now + 720
+        self.plays_at, self.game_at = 1 << 32, 0
+        self.runs = False
+        if self.way("noise"):
+            self.out = [(now, b"\xaa\x7f\xff\x03" * 3)]
+
+    def way(self, name, default=0):
+        return self.ways.get(name, default)
+
+    def say(self, type, data, after=0):
+        self.out.append((self.now + after, b"\xaa" + struct.pack(">HB", len(data) + 1, type) + data))
+
+    def take(self, data):
+        self.input += data
+        while len(self.input) >= 4:
+            check("only frames", self.input[0] == 0xaa)
+            size = struct.unpack(">H", self.input[1:3])[0]
+            check("no longer than the core takes", size < 2048)
+            if len(self.input) < size + 3:
+                return
+            type, data, self.input = self.input[3], self.input[4:size + 3], self.input[size + 3:]
+            self.frame(type, data)
+
+    def frame(self, type, data):
+        if type == 6:
+            if data[0] and not self.held:
+                self.log.append("held")
+                self.game = self.game if self.runs else b""
+                self.held_at = self.now
+            elif not data[0]:
+                check("the last of it has arrived", self.now - self.game_at >= 400)
+                self.log.append("runs")
+                self.runs, self.plays_at = True, self.now
+                self.ends = self.now + self.way("minutes", 1) * 60_000
+                if self.way("leaves"):
+                    self.memory[:len(self.ways["leaves"])] = self.ways["leaves"]
+            self.held = bool(data[0])
+        elif type == 7:
+            check("held a while before", self.held and self.now - self.held_at >= 40)
+            self.game += data
+            self.game_at = self.now
+        elif type == 0x18:
+            if self.held:
+                at = int.from_bytes(data[:3], "big")
+                self.memory[at:at + len(data) - 3] = data[3:]
+                if self.way("spoil_write"):
+                    self.ways["spoil_write"] -= 1
+                    self.memory[at] ^= 1
+        elif type == 0x19:
+            self.asked += 1
+            at, n = int.from_bytes(data[:3], "big"), data[3]
+            if not self.held or n > 250:
+                return self.say(type, b"")
+            part = bytes(self.memory[at:at + n])
+            reply = part + struct.pack(">H", crc16(b"\x19" + part))
+            if self.way("spoil_all") or self.asked in self.way("spoil", ()):
+                reply = bytes([reply[0] ^ 1]) + reply[1:]
+            if self.asked in self.way("mute", ()):
+                return
+            self.say(type, reply, 350 if self.asked in self.way("slow", ()) else 1)
+        else:
+            self.settings[type] = data
+
+    def read(self, most):
+        if self.way("reconfig") and self.runs and self.now > self.ends:
+            return b""
+        while not self.way("deaf") and self.next_report <= self.now:
+            self.say(0x21, b"\xaa\x00\x05\x03\x80\x80")
+            self.next_report += 20
+        if not self.way("deaf") and self.next_pads <= self.now:
+            self.next_pads = self.now + 500
+            leaving = self.runs and not self.way("reconfig") and self.now > self.ends
+            self.say(3, b"\x80\x04\0\0" if leaving else b"\x00\xff\xff\xff")
+        self.out.sort(key=lambda said: said[0])
+        data = b""
+        while self.out and self.out[0][0] <= self.now and len(data) + len(self.out[0][1]) <= most:
+            data += self.out.pop(0)[1]
+        return data
+
+
 class Board:
     def __init__(self, lib):
         self.lib, self.nes, self.ways, self.speeds = lib, None, {}, []
@@ -360,7 +477,7 @@ class Board:
         def uart(tinynes):
             self.speeds.append(tinynes)
             if tinynes:
-                self.nes = Player(self.now.value, **self.ways)
+                self.nes = (Whole if self.whole else Player)(self.now.value, **self.ways)
 
         @C.CFUNCTYPE(C.c_uint, C.POINTER(C.c_ubyte), C.c_uint)
         def read(to, most):
@@ -422,6 +539,7 @@ class Board:
             places[2] = [places[2][0], 1]
         lib.host_reset()
         self.speeds.clear()
+        self.whole = "program" in skip
         self.card_kept = False
         self.nes, self.ways, self.end = None, ways, self.now.value + LIMIT + 60_000 * ways.get("minutes", 1)
         self.disk = C.create_string_buffer(disk, len(disk))
@@ -597,6 +715,47 @@ def test(lib):
     board.command("begin")
     check("nothing to resume", board.command("resume") == 1)
 
+    # TinySNES, which has no player.
+    chosen = bytes([0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x05, 0x90, 0x00, 8])
+    whole = {"skip": ("program",), "settings": chosen}
+    for size in (577, 32_832, 1 << 20, (8 << 20) + 64):
+        game = rng.randbytes(size)
+        check(f"whole, {size}", board.run(core, program, game, seed=size, **whole) == 0)
+        check("whole: all of it", board.nes.game == game and board.nes.log == ["held", "runs", "held"])
+        check("whole: in order, and back", board.events == there + back and board.said == "" and "was left" in board.last())
+        check("whole: the card is free", not board.card_kept)
+    check("whole: its settings", board.nes.settings == {0x1a: chosen[:6], 0x1b: chosen[6:7], 0x1c: chosen[7:9], 8: b"\0"})
+    check("whole: a new cartridge", bytes(board.nes.memory[:8192]) == b"\xff" * 8192)
+    check("whole: its memory unused is no save", board.kept() == ({}, None))
+    game = rng.randbytes(40_000)
+    given = {"battery": battery}
+    check("whole: a save given", board.run(core, program, game, saves=given, **whole) == 0 and bytes(board.nes.memory[:8192]) == battery)
+    check("whole: not changed", board.kept() == ({}, None))
+    check("whole: a save kept", board.run(core, program, game, saves=given, leaves=left, minutes=4, **whole) == 0
+          and board.kept() == ({"battery": left}, None) and board.took > 240_000)
+    check("whole: with damaged and lost answers", board.run(core, program, game, saves=given, leaves=left, spoil=(3, 9, 40, 41), mute=(5, 50), **whole) == 0
+          and board.kept() == ({"battery": left}, None))
+    check("whole: one damaged at the end", board.run(core, program, game, saves=given, leaves=left, spoil=(40,), **whole) == 0
+          and board.kept() == ({"battery": left}, None))
+    check("whole: noise that looks like a frame", board.run(core, program, game, noise=1, leaves=left, **whole) == 0 and board.kept()[0] == {"battery": left})
+    check("whole: with late ones", board.run(core, program, game, saves=given, leaves=left, slow=(4, 39), **whole) == 0
+          and board.kept() == ({"battery": left}, None) and board.nes.asked < 72)
+    check("whole: written wrong once", board.run(core, program, game, saves=given, spoil_write=1, **whole) == 0 and board.kept() == ({}, None))
+    check("whole: without a battery", board.run(core, program, game, skip=("program",), settings=chosen[:9] + b"\0", leaves=left) == 0
+          and board.kept() == ({}, None) and board.nes.asked == 0)
+    big = rng.randbytes(128 << 10)
+    check("whole: 128 KB", board.run(core, program, game, skip=("program",), settings=chosen[:9] + b"\x80", leaves=big) == 0
+          and board.kept() == ({"battery": big}, None))
+    check("whole: RECONFIG", board.run(core, program, game, reconfig=1, leaves=left, **whole) == 0 and board.events == there
+          and "cut off" in board.last() and board.kept() == ({}, None) and board.took < 70_000)
+    undone("whole: a core that says nothing", "not started", deaf=1, **whole)
+    undone("whole: its answers never right", "save whole", spoil_all=1, **whole)
+    undone("whole: never written right", "save whole", spoil_write=1 << 30, **whole)
+    board.run(core, program, game, **whole)
+    undone("whole: a read error", "cannot be read", faults={"fail_read": reads.value}, **whole)
+    check("whole: it cannot be read after", board.run(core, program, game, leaves=left, mute=range(34, 99), **whole) == 1
+          and board.kept() == ({}, "the battery save could not be read") and board.events == there + back)
+
     def refused(what, why, core=core, program=program, game=game, **more):
         check(what, board.run(core, program, game, **more) == 1)
         check(what + ": untouched", not {"erase", "reload", "tinynes"} & set(board.events))
@@ -612,6 +771,13 @@ def test(lib):
     refused("a huge save", "too large", saves={"battery": huge})
     check("a save given without memory for it", board.run(core, program, game, saves=old, battery=8192, faults={"no_memory": 1}) == 0
           and board.nes.box.get(STATE_AT) == state)
+    refused("whole: no settings", "not known", skip=("program",))
+    refused("whole: a player's settings", "not known", skip=("program",), settings=chosen + b"\0")
+    refused("whole: another game's save", "not this game's", saves={"battery": battery[:2048]}, **whole)
+    refused("whole: a save and no battery", "not this game's", saves={"battery": battery}, skip=("program",), settings=chosen[:9] + b"\0")
+    refused("whole: no memory", "no memory", faults={"no_memory": 100}, **whole)
+    refused("whole: too large", "too large", size=(8 << 20) + 65, **whole)
+    refused("whole: cut short", "cannot be read", cut=1, **whole)
     check("a player without a game", board.run(core, program, game, skip=("game",)) == 1 and board.events == [])
     check("only a core after a game", board.run(core, program, game) == 0 and
           board.run(core, program, game, skip=("program", "game")) == 0 and board.events == loaded[:-1])

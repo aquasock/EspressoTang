@@ -154,7 +154,7 @@ def console(ser):
 CLAIM = b"\x1c\x1c\x1c"         # Ctrl-\ three times
 PROMPT = re.compile(rb"[#$] (\x1b\[0m)?$")
 # kernel/src/init.rs, by a setting of the launcher's, and userland/c/game.h after a game.
-LAUNCHER = re.compile(rb"(init: the launcher first|(nes|gbc): the launcher again)")
+LAUNCHER = re.compile(rb"(init: the launcher first|(nes|gbc|snes): the launcher again)")
 
 
 class Shell:

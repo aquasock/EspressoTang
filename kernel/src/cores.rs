@@ -6,7 +6,7 @@
 //! (bl616/src/core.c). It has no file systems: it is told which sectors the file
 //! is in. The system is back when the FPGA loads its flash again.
 //!
-//! TinyNES's and TinyGBC's cores get more files: the player, from tools/player_file.py, a game,
+//! TinySNES is all in its core, which gets a game and what was saved in it. TinyNES's and TinyGBC's cores get more files: the player, from tools/player_file.py, a game,
 //! and what was saved in it. The BL616 hands them over, keeps what is saved, and has
 //! the FPGA load its flash when the game is over (bl616/src/play.c).
 
@@ -134,10 +134,11 @@ fn whole(path: &str) -> KResult<(Places, u64)> {
 }
 
 /// Written by root: the path of a core's file, or a line each for it, a program, a
-/// game, the game's battery save and its save state, the last two "-" for none; then
+/// game, the game's battery save and its save state, "-" for none but the core and the game; then
 /// "resume" for the game to go on from that state, "clock" with the file of the cartridge's
 /// clock, and "settings" with what the player is to have as its settings, in hex, as wanted.
-/// The BL616 tells whose what it keeps is by the CRC-32 of the game's path.
+/// The BL616 tells whose what it keeps is by the CRC-32 of the game's path, or of the one after
+/// "of" if the file was made of another.
 pub struct CoreDevice;
 
 impl Device for CoreDevice {
@@ -154,13 +155,13 @@ impl Device for CoreDevice {
         let options = paths.split_off(paths.len().min(5));
         let fits = |option: &&str| match option.split_once(' ') {
             Some(("settings", hex)) => hex.len() <= 128 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
-            Some(("clock", path)) => path.starts_with('/'),
+            Some(("clock" | "of", path)) => path.starts_with('/'),
             _ => *option == "resume" && paths[4] != "-",
         };
         if !options.iter().all(fits) {
             return Err(KError::InvalidArgument);
         }
-        if !matches!(paths.len(), 1 | 5) || paths.iter().enumerate().any(|(i, path)| !path.starts_with('/') && (i < 3 || *path != "-")) {
+        if !matches!(paths.len(), 1 | 5) || paths.iter().enumerate().any(|(i, path)| !path.starts_with('/') && (matches!(i, 0 | 2) || *path != "-")) {
             return Err(KError::InvalidArgument);
         }
         // What is still to be written may be this file.
@@ -168,9 +169,12 @@ impl Device for CoreDevice {
         let core = look(paths[0], CORE)?;
         let mut more = Vec::new();
         if let [program, game, battery, state] = paths[1..] {
-            more.push((String::from("core program"), look(program, PROGRAM)?));
+            if program != "-" {
+                more.push((String::from("core program"), look(program, PROGRAM)?));
+            }
             let (places, size) = whole(game)?;
-            more.push((alloc::format!("core game {size} {:08x}", !crc32(!0, game.as_bytes())), places));
+            let of = options.iter().find_map(|option| option.strip_prefix("of ")).unwrap_or(game);
+            more.push((alloc::format!("core game {size} {:08x}", !crc32(!0, of.as_bytes())), places));
             let clock = options.iter().find_map(|option| option.strip_prefix("clock ")).unwrap_or("-");
             for (name, path) in [("battery", battery), ("state", state), ("clock", clock)] {
                 if path != "-" {
@@ -185,7 +189,7 @@ impl Device for CoreDevice {
             link::command(line)?;
             say(places)?;
         }
-        for option in options.iter().filter(|option| !option.starts_with("clock ")) {
+        for option in options.iter().filter(|option| !option.starts_with("clock ") && !option.starts_with("of ")) {
             link::command(&alloc::format!("core {option}"))?;
         }
         scheduler::spawn("core", go, 0, 0, PRIO_DEFAULT + 10)?;

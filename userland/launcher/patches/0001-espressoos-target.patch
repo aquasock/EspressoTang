@@ -483,7 +483,7 @@ index ae8dd68..214553e 100644
  
  bool rg_storage_mkdir(const char *dir)
 diff --git a/components/retro-go/rg_storage.h b/components/retro-go/rg_storage.h
-index 79c534c..1461d92 100644
+index 79c534c..54e0a34 100644
 --- a/components/retro-go/rg_storage.h
 +++ b/components/retro-go/rg_storage.h
 @@ -5,6 +5,19 @@
@@ -515,7 +515,7 @@ index 79c534c..1461d92 100644
  typedef struct
  {
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
-index 9f077a6..65ce2e4 100644
+index 9f077a6..d33ecdd 100644
 --- a/components/retro-go/rg_system.c
 +++ b/components/retro-go/rg_system.c
 @@ -19,6 +19,12 @@
@@ -715,7 +715,7 @@ index 9f077a6..65ce2e4 100644
 +    rg_storage_commit();
 +    rg_input_deinit();
 +    // These close the screen to show what they say
-+    if (strcmp(name, "nes") == 0 || strcmp(name, "gbc") == 0)
++    if (strcmp(name, "nes") == 0 || strcmp(name, "gbc") == 0 || strcmp(name, "snes") == 0)
 +        rg_display_lend_black();
 +    else
 +        rg_display_lend();
@@ -795,7 +795,7 @@ index 2586818..7922662 100644
      {
          [RG_LANG_EN] = "File properties",
 diff --git a/launcher/main/applications.c b/launcher/main/applications.c
-index 6af4768..f3a6bad 100644
+index 6af4768..e0b5c90 100644
 --- a/launcher/main/applications.c
 +++ b/launcher/main/applications.c
 @@ -108,9 +108,14 @@ static void application_init(retro_app_t *app)
@@ -878,7 +878,7 @@ index 6af4768..f3a6bad 100644
          {
          case 3:
              application_get_file_crc32(file);
-@@ -592,10 +621,16 @@ static void show_file_info(retro_file_t *file)
+@@ -592,19 +621,35 @@ static void show_file_info(retro_file_t *file)
  void application_show_file_menu(retro_file_t *file, bool advanced)
  {
      char *rom_path = strdup(get_file_path(file));
@@ -895,7 +895,15 @@ index 6af4768..f3a6bad 100644
      bool is_fav = bookmark_exists(BOOK_TYPE_FAVORITE, file);
      int slot = -1;
  
-@@ -604,7 +639,11 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
++#ifdef RG_TARGET_ESPRESSO
++    int resume = strcmp(file->app->short_name, "snes") ? has_save : RG_DIALOG_FLAG_HIDDEN; // Its core has no save states
++#else
++    int resume = has_save;
++#endif
++
+     rg_gui_option_t choices[] = {
+-        {0, _("Resume game"), NULL, has_save, NULL},
++        {0, _("Resume game"), NULL, resume, NULL},
          {1, _("New game"), NULL, 1, NULL},
          RG_DIALOG_SEPARATOR,
          {3, is_fav ? _("Del favorite") : _("Add favorite"), NULL, 1, NULL},
@@ -907,7 +915,7 @@ index 6af4768..f3a6bad 100644
          RG_DIALOG_SEPARATOR,
          {4, _("Properties"), NULL, 1, NULL},
          RG_DIALOG_END,
-@@ -614,8 +653,12 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+@@ -614,8 +659,12 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
      switch (sel)
      {
      case 0:
@@ -920,7 +928,7 @@ index 6af4768..f3a6bad 100644
          /* fallthrough */
      case 1:
          crc_cache_save();
-@@ -624,6 +667,15 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+@@ -624,6 +673,15 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
          break;
  
      case 2:
@@ -936,7 +944,7 @@ index 6af4768..f3a6bad 100644
          while ((slot = rg_gui_savestate_menu(_("Delete save?"), rom_path)) != -1)
          {
              remove(savestates->slots[slot].preview);
-@@ -634,6 +686,7 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+@@ -634,6 +692,7 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
          {
              remove(sram_path);
          }
@@ -944,7 +952,7 @@ index 6af4768..f3a6bad 100644
          break;
  
      case 3:
-@@ -653,7 +706,9 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
+@@ -653,7 +712,9 @@ void application_show_file_menu(retro_file_t *file, bool advanced)
  
      free(rom_path);
      free(sram_path);
@@ -954,7 +962,7 @@ index 6af4768..f3a6bad 100644
  
      // gui_redraw();
  }
-@@ -662,11 +717,17 @@ static void application(const char *desc, const char *name, const char *exts, co
+@@ -662,11 +723,17 @@ static void application(const char *desc, const char *name, const char *exts, co
  {
      RG_ASSERT_ARG(desc && name && exts && part);
  

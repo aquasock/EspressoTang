@@ -101,8 +101,8 @@ static const char *load(uint8_t *part, bool *gone)
     if (!card_take())
         return "the card does not answer";
     const char *wrong = pass(part, false, 0);
-    if (!wrong && s_files[FILE_PROGRAM].count)
-        wrong = play_check(part, s_sizes, s_resume);
+    if (!wrong && s_files[FILE_GAME].count)
+        wrong = play_check(part, s_sizes, s_resume, s_files[FILE_PROGRAM].count);
     if (wrong)
         return wrong;
     if (!gowin_open())
@@ -141,7 +141,7 @@ static void forget(void)
 
 static int go(void)
 {
-    if (s_files[FILE_CORE].count == 0 || !s_files[FILE_PROGRAM].count != !s_files[FILE_GAME].count)
+    if (s_files[FILE_CORE].count == 0 || (s_files[FILE_PROGRAM].count && !s_files[FILE_GAME].count))
         return 1;
     // While EspressoOS runs, the card is in use.
     for (int ms = 0; bridge.linked; ms += 10) {
@@ -164,7 +164,7 @@ static int go(void)
         gowin_reload();
     gowin_close();
     s_last = wrong ? wrong : "the last one was started";
-    if (!wrong && s_files[FILE_PROGRAM].count) {
+    if (!wrong && s_files[FILE_GAME].count) {
         // A PC may have the FPGA load its flash meanwhile.
         s_busy = false;
         bool flash;
@@ -204,7 +204,7 @@ static int add(int argc, char **argv)
     return 0;
 }
 
-// For `nes --saves` and `gbc --saves`: what went wrong, and what there is to store.
+// For `nes --saves` and the others: what went wrong, and what there is to store.
 static int kept(int argc, char **argv)
 {
     static const char *const names[KEPT] = { "battery", "state", "clock" };

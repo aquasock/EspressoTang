@@ -226,11 +226,11 @@ under version 2 alone can be one. `sleep_ms` can end up to 10 ms early, a tick o
 
 `launcher` is [retro-go](https://github.com/ducalex/retro-go)'s, for choosing a game with a
 gamepad: a tab for each system there is a program for, favourites and what was played
-last. Games go into `/sd/media/nes`, `/sd/media/gb` and `/sd/media/gbc`, in folders if you like, and may be zipped; a cover is a
-PNG in `/sd/launcher_media/artwork/nes`, or `gb` or `gbc`, of the same name, best up to 250x190, shown at twice its size.
+last. Games go into `/sd/media/nes`, `/sd/media/snes`, `/sd/media/gb` and `/sd/media/gbc`, in folders if you like, and may be zipped; a cover is a
+PNG in `/sd/launcher_media/artwork/nes`, or `snes`, `gb` or `gbc`, of the same name, best up to 250x190, shown at twice its size.
 `tools/covers.py CARD`, with the card in the PC, gets the games' boxes from
 [libretro-thumbnails](https://github.com/libretro-thumbnails) for it; they belong to the games' publishers and are not in this repository. Choosing
-one runs `nes GAME` or `gbc GAME`, and after the game the launcher comes back at the same place. Resume game
+one runs `nes GAME`, `snes GAME` or `gbc GAME`, and after the game the launcher comes back at the same place. Resume game
 goes on from the game's save state, and Delete save erases its battery save but not that state;
 each can be chosen only if there is one. Its
 settings and lists are in `/etc/launcher`, the settings as retro-go's JSON: `global.json` has
@@ -287,6 +287,17 @@ memory until the saves are on the card, about 130 KB with Wi-Fi: the states of t
 or more of their own memory may not fit, and then the battery save comes first and the launcher's screen says
 that the state was not kept.
 
+`snes GAME` plays a Super Nintendo's game, a `.sfc`, a `.smc` or a `.zip` with one, of at most 8 MB, on
+[TinySNES](https://github.com/aquasock/TinySNES), all of which is in its core, `/sd/cores/tinysnes.core`: there is no player
+and there are no save states. `snes` makes `/sd/cores/tinysnes.game` of the game, a second copy on the card until the next one:
+unzipped, without a copier's header, and with the cartridge's own header in front, in which it mends what
+the core would misread. The BL616 sends that to the core at 200 KB a second, so a game of 4 MB takes half a minute to
+start, while the core shows coloured bars. A cartridge with an SA-1, S-DD1, Cx4, OBC1, SPC7110, S-RTC or ST01x chip is refused with its
+name; the DSP and SuperFX ones play. A game that insists on a European console may stop at its own message. The battery save is
+in `/sd/media/saves/snes`, and is read out of the cartridge only when the game is left with HOME and -:
+RECONFIG, or switching the power off, loses what was saved since the start. Its memory is set aside in the BL616 before the game starts, and if there is
+too little the game does not start.
+
 The volume, down to Mute, is under Audio in the launcher's Settings and is for every emulator: "Volume" in
 `global.json`, in percent, 100 if it is not there. NES has the aspect ratio, one of 24 palettes and
 which button of the pad is which of the NES's, for each player; a button picked that is in use
@@ -294,15 +305,17 @@ changes places with the other. The left stick always steers, and HOME's combinat
 with a job of its own does that as well when it is pressed with HOME.
 They are in `/etc/launcher/nes.json`, `nes` reads both files for every game, and what is not there or
 makes no sense is as TinyNES has it. GBC, for both of its pages, has the palette of the Game Boy's games, which have no
-colours of their own, the correction of the Color's colours to how its screen showed them, and the buttons, in `gbc.json`. A change is for the next game started.
+colours of their own, the correction of the Color's colours to how its screen showed them, and the buttons, in `gbc.json`. SNES has
+the aspect ratio, whether the fifteen lines are shown that some games have under the usual 224, and the twelve buttons, for both players alike, in `snes.json`. A change is for the next game started.
 
-From checkouts of TinyNES and TinyGBC beside this one, the files are made with
+From checkouts of TinyNES, TinyGBC and TinySNES beside this one, the files are made with
 
 ```sh
 tools/core_file.py ../TinyNES/build/ae350_soc/ae350_soc.fs tinynes.core
 tools/player_file.py ../TinyNES/build/firmware/apps/nes_play/tinynes-play.elf tinynes.play
 tools/core_file.py ../TinyGBC/build/ae350_soc/ae350_soc.fs tinygbc.core
 tools/player_file.py ../TinyGBC/build/firmware/apps/gb_card/tinygbc-play.elf tinygbc.play
+tools/core_file.py ../TinySNES/build/tinysnes/tinysnes.fs tinysnes.core
 ```
 
 `make` gets retro-go from GitHub the first time; `userland/launcher` has only what is
@@ -339,8 +352,8 @@ FPGA's buffer holds. `tools/share_test.py` tests `/dev/share` and `/dev/random` 
 board, `tests/share/run.py` the code under them on the PC, and `tools/listen_test.py`, in
 Wi-Fi mode, takes connections from the PC. `tests/core/run.py` runs the BL616's loading of
 cores on the PC, with a card and an FPGA that fail when asked, and `tests/play/run.py` what it
-does for a game and its saves, against a TinyNES or a TinyGBC that takes and sends them as the real ones do. `tests/nes/run.py` and `tests/gbc/run.py`
-test how `nes` and `gbc` read their settings, and `tests/ssh/login.py` tests when the tools may type at a login over Wi-Fi, `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
+does for a game and its saves, against a TinyNES, a TinyGBC or a TinySNES that takes and sends them as the real ones do. `tests/nes/run.py` and `tests/gbc/run.py`
+test how `nes` and `gbc` read their settings, `tests/snes/run.py` that and what `snes` makes of a game, and `tests/ssh/login.py` tests when the tools may type at a login over Wi-Fi, `tests/ssh/run.py` the SSH code on the PC with OpenSSH's client and a hostile one, and `tools/ssh_test.py`
 the board's server.
 
 With a card in, `/root` is `/sd/root` and `/etc` is `/sd/etc`. Settings are

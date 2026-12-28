@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // TinyNES or TinyGBC in the FPGA: give its boot ROM the player, and the player its game and
 // what was saved in it, keep what it saves, and see when it is over. The protocol is that of
-// their firmware/boot/load.c and firmware/include, the same but for the name. No hardware here: tests/play runs it.
+// their firmware/boot/load.c and firmware/include, the same but for the name. TinySNES has no
+// player: its core is held in reset while it is given the game and the battery save, and again
+// when HOME and - are held, to read the save. No hardware here: tests/play runs it.
 #ifndef PLAY_H
 #define PLAY_H
 
@@ -10,16 +12,20 @@
 #include <stdint.h>
 
 #define PLAY_GAME_MOST (4u << 20) // TinyGBC's CART_MAX; TinyNES's is 2 MB, and each player says its own
+#define PLAY_WHOLE_MOST (64u + (8u << 20)) // without a player: a header, and TinySNES's largest
 #define PLAY_SAVE_MOST (192u << 10) // a state holds the cartridge's memory, of which there may be 128 KB
 
-// The player's settings for the next game, in hex; it keeps its own with NULL.
+// The player's settings for the next game, in hex; it keeps its own with NULL. For TinySNES
+// they are ten bytes: the pad's map, the picture, the volume's two, all three as its frames have
+// them, and how many KB the cartridge's battery keeps.
 bool play_settings(const char *hex);
 
 // Before the core is touched, with the card: look at the files, whose sizes
 // these are by their FILE_ number, 0 for none. NULL if they can be
 // sent, else why not. `part` has PART sectors and starts a cache line. What was
 // kept from the last game is gone. With `resume` the game goes on from the state.
-const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume);
+// Without `player` the core is TinySNES's.
+const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume, bool player);
 
 // Once the core has started. Returns when the game is over. NULL if nothing
 // went wrong. `flash` says whether the FPGA is still the player's core's and has to load
