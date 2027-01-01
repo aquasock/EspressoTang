@@ -4,7 +4,7 @@
 // on the next 64 KB, the program that the core's AE350 runs as the RSP. The core gives every game
 // the number that Nintendo's 6102 chip has; for a game that expects another, a starter takes the
 // place of its boot code, which goes behind the program. Both are in the file that EspressoN64's
-// tools/launcher_file.py makes. No calls but the C library's for files, and miniz for zips:
+// tools/launcher_file.py makes, and with them what each game saves in. No calls but the C library's for files, and miniz for zips:
 // tests/n64 runs it on a PC.
 #pragma once
 #include <errno.h>
@@ -25,6 +25,8 @@
 #define N64_BOOT 0x40           // the cartridge's boot code, and its end
 #define N64_BOOTED 0x1000
 #define N64_MORE_MOST (512u << 10)
+#define N64_NUMBER 0x3b         // of the cartridge: four letters, the last one the country
+#define N64_SAVES 3             // for a game that is not in the list, 32 KB of SRAM: none reads what was left in the memory
 
 static struct {
     int fd;
@@ -36,10 +38,11 @@ static struct {
     bool failed, wrong;
     uint8_t boot[N64_BOOTED - N64_BOOT];
     bool keep_boot;
+    uint8_t saves;              // what it saves in, the core's number for it, 0 for nothing
 } n64_out;
 
 static struct {
-    uint32_t starter, orig_at, seed_at, program;
+    uint32_t starter, orig_at, seed_at, program, list;
     uint8_t data[N64_MORE_MOST];
 } n64_more;
 
@@ -67,9 +70,20 @@ static int n64_seed(const uint8_t *boot)
     return -1; // the 6101 and 6102 have the core's own; others are left as they are
 }
 
+// The list has four letters and a byte for each; _ is any country, and behind those that are named.
+static uint8_t n64_saves(const uint8_t number[4])
+{
+    const uint8_t *at = n64_more.data + n64_more.starter + n64_more.program;
+    for (uint32_t i = 0; i + 5 <= n64_more.list; i += 5)
+        if (!memcmp(at + i, number, 3) && (at[i + 3] == number[3] || at[i + 3] == '_'))
+            return at[i + 4];
+    return N64_SAVES;
+}
+
 // The cartridge's start, which is all in the first part.
 static void n64_begin(uint8_t *game)
 {
+    n64_out.saves = n64_saves(game + N64_NUMBER);
     const int seed = n64_seed(game + N64_BOOT);
     if (seed < 0)
         return;
@@ -183,17 +197,19 @@ static const char *n64_plain(int from, uint32_t size)
 // What goes behind each game. False if it is not all there.
 static bool n64_support(const char *path)
 {
-    uint8_t head[32];
+    uint8_t head[36];
     const int fd = open(path, O_RDONLY);
     if (fd < 0)
         return false;
-    bool good = zip_read(fd, 0, head, sizeof head) && !memcmp(head, "ETN1", 4) && mz_crc32(0, head, 28) == zip_word(head + 28);
+    bool good = zip_read(fd, 0, head, sizeof head) && !memcmp(head, "ETN2", 4) && mz_crc32(0, head, 32) == zip_word(head + 32);
     const uint32_t size = zip_word(head + 4);
     n64_more.starter = zip_word(head + 12);
     n64_more.orig_at = zip_word(head + 16);
     n64_more.seed_at = zip_word(head + 20);
     n64_more.program = zip_word(head + 24);
-    good = good && size <= N64_MORE_MOST && n64_more.starter <= sizeof n64_out.boot && n64_more.starter + n64_more.program == size &&
+    n64_more.list = zip_word(head + 28);
+    good = good && size <= N64_MORE_MOST && n64_more.starter <= sizeof n64_out.boot && n64_more.program <= size && n64_more.list <= size && n64_more.list % 5 == 0 &&
+           n64_more.starter + n64_more.program + n64_more.list == size &&
            n64_more.orig_at + 2 <= n64_more.starter && n64_more.seed_at + 2 <= n64_more.starter &&
            zip_read(fd, sizeof head, n64_more.data, size) && mz_crc32(0, n64_more.data, size) == zip_word(head + 8);
     close(fd);
@@ -264,7 +280,7 @@ static bool n64_there(const char *path)
 static const char *n64_convert(const char *path, const char *support, const char *to)
 {
     if (!n64_support(support))
-        return "/sd/cores/n64.program is not there or is damaged";
+        return "/sd/cores/n64.program is not there, damaged or of another version";
     const int from = open(path, O_RDONLY);
     if (from < 0)
         return strerror(errno);

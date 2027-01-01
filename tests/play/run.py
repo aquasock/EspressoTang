@@ -118,7 +118,22 @@ MUTANTS = [
     ("play.c", "if (got == 1 && !stopped)", "if (got >= 0)"),
     ("play.c", "*gone = stopped;", "*gone = false;"),
     ("play.c", "    card_give();\n    if (wrong || *gone)", "    if (wrong || *gone)"),
-    ("play.c", "match + 1 : byte == answer[0];", "match + 1 : 0;"),
+    ("play.c", "s_settings_size != N64_CHOSEN || ", ""),
+    ("play.c", " || s_settings[0] >= sizeof(n64_saves) / sizeof(*n64_saves)", ""),
+    ("play.c", "set[4 + N64_CHOSEN] -= s_settings[i];", ""),
+    ("play.c", "if (taken == 1)", "if (false)"),
+    ("play.c", "memset(block, 0xff, N64_BLOCK);", "memset(block, 0, N64_BLOCK);"),
+    ("play.c", "else if (++tries == TRIES) {", "else if (false) {"),
+    ("play.c", "if (have == sizeof(block) && n64_sum(block) == (block[N64_BLOCK] | block[N64_BLOCK + 1] << 8))", "if (have == sizeof(block))"),
+    ("play.c", 'play_write("-", 1);', ";"),
+    ("play.c", "    s_whole &= to != s_room;\n", ""),
+    ("play.c", "    s_next = save ? play_memory(save) : NULL;\n", ""),
+    ("play.c", "s_cut = said == N64_SAVE;\n    if (!s_cut)", "if (said != N64_SAVE)"),
+    ("play.c", "if (!s_give_size[KEPT_BATTERY] || crc != s_give_crc[KEPT_BATTERY]) {", "if (true) {"),
+    ("play.c", "        s_home |= i == N64_HOME;\n", ""),
+    ("play.c", "if (save && !s_home && now - looked >= N64_LOOK_MS) {", "if (false) {"),
+    ("play.c", "if (save && !s_home && now - looked >= N64_LOOK_MS) {", "if (now - looked >= N64_LOOK_MS) {"),
+    ("play.c", "for (int attempt = 0; save && attempt < TRIES; attempt++) {", "for (int attempt = 0; false; attempt++) {"),
     ("play.c", '            play_write("?", 1);\n', ""),
     ("play.c", "if (now - heard > GONE_MS) {", "if (false) {"),
     ("play.c", "if (now - heard > GONE_MS) {\n            *gone = true;", "if (now - heard > GONE_MS) {"),
@@ -483,8 +498,9 @@ class Whole:
 
 
 class N64:
-    """EspressoN64's core, as its n64_sys.v has it: text, at EspressoOS's speed."""
+    """EspressoN64's core, as its n64_sys.v and n64_save.v have it: text and blocks, at EspressoOS's speed."""
     box, pads = {}, []
+    SAVES = [0, 1, 4, 64, 192, 256]     # blocks, by kind
 
     def __init__(self, now, **ways):
         self.now, self.ways, self.out, self.input = now, ways, [], b""
@@ -494,27 +510,112 @@ class N64:
         self.plays_at = 1 << 32
         self.stopped = None         # when RECONFIG was pressed
         self.typed = b""            # what EspressoOS got after that
+        self.kind, self.map, self.sets = 0, None, 0
+        self.filling = self.giving = None       # which block goes in or out
+        self.saved, self.first, self.changed = bytearray(), None, False
+        self.spoilt = self.looks = self.fetches = 0
+        self.home_at = self.left_at = None
+        self.writes = []            # what the game saves, and when after its start
+        self.part = b""
 
     def way(self, name, default=0):
         return self.ways.get(name, default)
 
     def say(self, text, after=0):
-        self.out.append((self.now + after, text.encode()))
+        self.out.append((self.now + after, text if isinstance(text, bytes) else text.encode()))
+
+    def play(self):
+        self.plays_at, self.ends = self.now, self.now + self.way("minutes", 1) * 60_000
+        self.first = bytes(self.saved)
+        self.writes = [(self.now + at, data) for at, data in self.way("writes", [])]
+        if self.way("home"):
+            self.home_at = self.now + self.way("home")
+
+    def give(self):
+        """A block out, sometimes wrong or short."""
+        if self.fetches == self.way("cut_fetch") and self.giving == 1:
+            self.ends = self.now
+            return
+        data = bytes(self.saved[512 * self.giving:512 * self.giving + 512])
+        data += struct.pack("<H", sum(data) & 0xffff)
+        self.spoilt += 1
+        if self.way("spoil_out") and (self.spoilt % self.way("spoil_out") == 0):
+            data = data[:100] + data[101:] if self.spoilt % 2 else data[:200] + bytes([data[200] ^ 1]) + data[201:]
+        self.say(b"<" + data)
+
+    def playing(self, data):
+        for byte in data:
+            byte = bytes([byte])
+            if self.giving is not None:
+                if byte == b"+":
+                    self.giving += 1
+                    if self.giving < self.SAVES[self.kind]:
+                        self.give()
+                    else:
+                        self.giving = None
+                        self.say("N64 save end\r\n")
+                elif byte == b"-":
+                    self.give()
+            elif byte == b"?":
+                self.asked += 1
+                if not self.way("mute"):
+                    # What a game says has no end of a line, and may look like it.
+                    self.say(self.way("says", "") + "N64ST " + "0123456789abcdef0123456789abcdef01234567" + "\r\n")
+            elif byte == b"V":
+                self.looks += 1
+                if self.looks == self.way("misses"):
+                    continue
+                if not self.changed:
+                    self.say("N64 save no \r\n")
+                else:
+                    self.changed, self.giving = False, 0
+                    self.fetches += 1
+                    self.say("N64 save is \r\n")
+                    self.give()
+            else:
+                raise Failed(f"only questions, not {byte}")
+
+    def fill(self, data):
+        self.part += data
+        if len(self.part) < 514:
+            return
+        check("no more than a block", len(self.part) == 514)
+        block, self.part = self.part, b""
+        self.spoilt += 1
+        if sum(block[:512]) & 0xffff != struct.unpack("<H", block[512:])[0] or self.way("spoil_in") and self.spoilt % self.way("spoil_in") == 0:
+            self.say("!")
+            return
+        self.saved += block[:512]
+        self.filling += 1
+        if self.filling < self.SAVES[self.kind]:
+            self.say(">")
+        else:
+            self.say("N64 save ok \r\n")
+            self.filling = None
+            self.play()
 
     def take(self, data):
         if self.stopped is not None:
             self.typed += data if self.now > self.stopped + 3000 else b""
             return
-        if self.plays_at <= self.now:
-            check("only questions", data == b"?")
-            self.asked += 1
-            if not self.way("mute"):
-                # What a game says has no end of a line, and may look like it.
-                self.say(self.way("says", "") + "N64ST " + "0123456789abcdef0123456789abcdef01234567" + "\r\n")
-            return
         self.last_in = self.now
+        if self.plays_at <= self.now:
+            self.playing(data)
+            return
+        if self.filling is not None:
+            self.fill(data)
+            return
         if self.size is None:
             self.input += data
+            at = self.input.find(b"N64C")
+            if at >= 0 and len(self.input) >= at + 14 and not self.way("old"):
+                setting, self.input = self.input[at + 4:at + 14], self.input[at + 14:]
+                self.sets += 1
+                if sum(setting) & 0xff or self.sets <= self.way("misses_set"):
+                    self.say("N64 set bad \r\n")
+                else:
+                    self.kind, self.map = setting[0], setting[1:9]
+                    self.say("N64 set ok  \r\n")
             at = self.input.find(b"N64R")
             if at < 0 or len(self.input) < at + 12:
                 return
@@ -531,7 +632,12 @@ class N64:
         if len(self.game) >= self.size:
             if sum(self.game) & 0xffffffff == self.sum:
                 self.say("N64 rom ok  \r\n")
-                self.plays_at, self.ends = self.now, self.now + self.way("minutes", 1) * 60_000
+                if self.kind:
+                    self.filling, self.saved = 0, bytearray()
+                    if not self.way("never_asks"):
+                        self.say(">", 1)
+                else:
+                    self.play()
             else:
                 self.bad()
 
@@ -540,10 +646,19 @@ class N64:
         self.size, self.input, self.next_line = None, b"", self.now + 500
 
     def read(self, most):
-        if self.stopped is None and self.plays_at <= self.now and self.now > self.ends:
-            self.stopped = self.now
-            self.say("EspressoTang boot ROM\r\n", 3000)
-        if self.stopped is None and self.size is not None and self.plays_at > self.now and self.now - self.last_in >= 500:
+        if self.stopped is None and self.plays_at <= self.now:
+            if self.now > self.ends:
+                self.stopped, self.out = self.now, []
+                self.say("EspressoTang boot ROM\r\n", 3000)
+            while self.writes and self.now >= self.writes[0][0]:
+                _, (at, new) = self.writes.pop(0)
+                self.saved[at:at + len(new)] = new
+                self.changed = True
+            if self.home_at and self.now >= self.home_at and self.giving is None and self.stopped is None:
+                self.left_at = self.left_at or self.now
+                self.home_at = self.now + 500
+                self.say("N64 home    \r\n")
+        if self.stopped is None and self.size is not None and self.filling is None and self.plays_at > self.now and self.now - self.last_in >= 500:
             self.bad()
         if self.stopped is None and self.size is None and self.now >= self.next_line and not self.way("deaf"):
             self.next_line = self.now + 500
@@ -853,7 +968,7 @@ def test(lib):
     def n64_file(size):
         data = rng.randbytes(size)
         return b"N64R" + struct.pack("<II", size, sum(data)) + data
-    n64 = {"skip": ("program",), "settings": b"\0"}
+    n64 = {"skip": ("program",), "settings": b"\0" + bytes(range(1, 9))}
     n64_there = [event if event != "tinynes" else "espresso" for event in there]
     for size in (8, 500, 504, 40_960, 1 << 20, 3 << 20):
         game = n64_file(size)
@@ -875,6 +990,37 @@ def test(lib):
     check("N64: RECONFIG while it is sent", board.run(core, program, game, reconfig_at=100_000, **n64) == 0 and board.events == n64_there
           and "EspressoN64 runs" not in board.lines)
     check(f"N64: then hardly anything is typed: {len(board.nes.typed)}", len(board.nes.typed) <= 1024)
+    def saving(kind, **more):
+        return {"skip": ("program",), "settings": bytes([kind]) + bytes(range(1, 9)), **more}
+    for kind, size in enumerate((512, 2048, 32 << 10, 96 << 10, 128 << 10), 1):
+        battery, new = rng.randbytes(size), rng.randbytes(40)
+        for what, more in (("as it is", {}), ("with damage", {"spoil_in": 5, "spoil_out": 5})):
+            check(f"N64: {size} saved, {what}", board.run(core, program, game, saves={"battery": battery}, home=10_000, writes=[(9_990, (size - 40, new))], **saving(kind), **more) == 0)
+            check("N64: it began with the card's", board.nes.first == battery and board.nes.kind == kind and board.nes.map == bytes(range(1, 9)))
+            check("N64: and what came of it is kept", board.kept() == ({"battery": battery[:-40] + new}, None))
+            check("N64: HOME and - lead back", board.events[-3:] == back and "was left" in board.last() and not board.card_kept)
+            check(f"N64: soon after: {board.took}", board.took < 25_000)
+        check("N64: a new cartridge", board.run(core, program, game, home=8_000, **saving(kind)) == 0 and board.nes.first == b"\xff" * size and board.kept() == ({}, None))
+    check("N64: nothing saved", board.run(core, program, game, home=8_000, saves={"battery": battery}, **saving(5)) == 0 and board.kept() == ({}, None))
+    check("N64: saved as it was", board.run(core, program, game, home=8_000, writes=[(1_000, (0, battery[:9]))], saves={"battery": battery}, **saving(5)) == 0 and board.kept() == ({}, None))
+    check("N64: HOME and - in a game that saves nothing", board.run(core, program, game, home=8_000, **n64) == 0 and board.events[-3:] == back and board.nes.looks == 0)
+    wanted = bytes(7) + battery[7:]
+    check("N64: RECONFIG loses only the last seconds", board.run(core, program, game, saves={"battery": battery}, writes=[(20_000, (0, bytes(7))), (59_999, (0, b"late"))], **saving(5)) == 0
+          and board.kept() == ({"battery": wanted}, None) and board.events == n64_there)
+    def torn(**more):   # RECONFIG while the second of two is fetched
+        code = board.run(core, program, game, saves={"battery": battery}, writes=[(10_000, (0, bytes(7))), (20_000, (0, b"late"))], cut=0, cut_fetch=2, **saving(5), **more)
+        return code, board.kept()
+    check("N64: RECONFIG while the next is fetched leaves the last", torn() == (1, ({"battery": wanted}, "the battery save could not be read")))
+    check("N64: without memory for two there is none then", torn(faults={"no_memory_at": 2}) == (1, ({}, "the battery save could not be read")))
+    for miss in (1, 2, 3):
+        check(f"N64: question {miss} is missed", board.run(core, program, game, saves={"battery": battery}, misses=miss, home=6_500, writes=[(500, (0, bytes(7)))], **saving(5)) == 0
+              and board.kept() == ({"battery": wanted}, None))
+    check("N64: nothing of it arrives", board.run(core, program, game, home=1_000, spoil_out=1, writes=[(500, (0, bytes(7)))], **saving(2)) == 1
+          and board.kept() == ({}, "the battery save could not be read"))
+    check("N64: the settings once wrong", board.run(core, program, game, misses_set=1, **n64) == 0 and board.nes.sets == 2)
+    for what, why, ways in (("is older", "older", {"old": 1}), ("does not ask for the save", "not got the save", {"never_asks": 1}), ("never gets the save", "not got the save", {"spoil_in": 1})):
+        check("N64: one that " + what, board.run(core, program, game, **saving(3), **ways) == 1 and why in board.last() and board.events[-3:] == back)
+        check("N64: the card after one that " + what, board.events.count("take") <= board.events.count("give"))
     board.run(core, program, game, **n64)
     check("N64: a read error", board.run(core, program, game, faults={"fail_read": reads.value}, **n64) == 1 and "cannot be read" in board.last()
           and board.events[-3:] == back)
@@ -903,6 +1049,13 @@ def test(lib):
     refused("whole: no memory", "no memory", faults={"no_memory": 100}, **whole)
     refused("whole: too large", "too large", size=(8 << 20) + 65, **whole)
     refused("whole: cut short", "cannot be read", cut=1, **whole)
+    refused("N64: no settings", "not known", game=n64_file(5000), skip=("program",))
+    refused("N64: TinySNES's settings", "not known", game=n64_file(5000), skip=("program",), settings=chosen)
+    refused("N64: too many settings", "not known", game=n64_file(5000), skip=("program",), settings=bytes(10))
+    refused("N64: too few", "not known", game=n64_file(5000), skip=("program",), settings=bytes(8))
+    refused("N64: no such kind", "not known", game=n64_file(5000), **saving(6))
+    refused("N64: another game's save", "not this game's", game=n64_file(5000), saves={"battery": battery[:512]}, **saving(2))
+    refused("N64: no memory", "no memory", game=n64_file(5000), faults={"no_memory": 100}, **saving(2))
     refused("N64: cut short", "not whole", game=n64_file(5000)[:-1], **n64)
     refused("N64: too long", "not whole", game=n64_file(5000) + b"\0", **n64)
     refused("N64: too large", "not whole", game=b"N64R" + struct.pack("<II", (68 << 20) + 1, 0) + bytes(50), size=(68 << 20) + 13, **n64)

@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // n64 GAME: play it on EspressoN64 (game.h). The core has the whole console; the program that
 // its AE350 runs comes with the game, from n64.program. The BL616 sends both, in a file that this
-// makes. The core keeps no saves, and does not say when HOME and - are held: RECONFIG ends a game.
+// makes, and fetches what the game saves every few seconds. There are no save states.
 #define NAME "n64"
 #define SYSTEM "Nintendo 64"
 #define CORE "/sd/cores/n64.core"
 #define ROOM (66 << 20) // a zip may be a little larger than the 64 MB in it
 #define ROOM_SAID "64 MB"
-#define LEAVE "Press RECONFIG on the board to come back. Nothing that the game saves is kept."
 #include "game.h"
 
 #include "n64_rom.h"
+#include "n64_settings.h"
 
 #define MADE "/sd/cores/n64.game"
 #define SUPPORT "/sd/cores/n64.program"
@@ -59,5 +59,11 @@ static const char *made_of(const char *game, const char **why)
 
 static void settings_text(char *to, size_t size)
 {
-    snprintf(to, size, "00"); // There are none yet, and the line has to have some
+    static char json[4096];
+    uint8_t bytes[N64_SENT];
+    const long length = read_file(N64_SETTINGS, json, sizeof json - 1);
+    json[length > 0 ? length : 0] = 0;
+    n64_settings_read(json, n64_out.saves, bytes);
+    for (int i = 0; i < N64_SENT; i++)
+        snprintf(to + 2 * i, size - 2 * i, "%02x", bytes[i]);
 }

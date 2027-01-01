@@ -5,6 +5,7 @@
 #include "gbc_settings.h"
 #include "nes_settings.h"
 #include "snes_settings.h"
+#include "n64_settings.h"
 
 // In components/retro-go/rg_gui.c. They keep what is set in global.json.
 rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t event);
@@ -98,10 +99,11 @@ static rg_gui_event_t open_audio(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
-// What `nes`, `gbc` and `snes` read for each game; what is as the player has it is not written.
+// What `nes`, `gbc`, `snes` and `n64` read for each game; what is as the player has it is not written.
 #define NES "nes"
 #define GBC "gbc" // and the Game Boy's
 #define SNES "snes"
+#define N64 "n64"
 
 static int chosen_of(const char *file, const char *key, const char *const *names, int count, int otherwise)
 {
@@ -181,6 +183,7 @@ static const struct
     {NES, "Pad2.", nes_buttons, nes_pad_buttons, NES_BUTTONS, NES_PAD_BUTTONS, nes_defaults + NES_BUTTONS},
     {GBC, "Pad.", gbc_buttons, gbc_pad_buttons, GBC_BUTTONS, GBC_PAD_BUTTONS, gbc_defaults + GBC_MAP},
     {SNES, "Pad.", snes_buttons, snes_pad_buttons, SNES_BUTTONS, SNES_BUTTONS, snes_defaults + SNES_PAD},
+    {N64, "Pad.", n64_buttons, n64_pad_buttons, N64_BUTTONS, N64_PAD_BUTTONS, n64_defaults},
 };
 
 static const char *button_key(int place)
@@ -289,6 +292,15 @@ static rg_gui_event_t open_snes(rg_gui_option_t *option, rg_gui_event_t event)
     return RG_DIALOG_REDRAW;
 }
 
+static rg_gui_event_t open_n64(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event != RG_DIALOG_ENTER)
+        return RG_DIALOG_VOID;
+    const rg_gui_option_t options[] = {{4, _("Buttons"), NULL, RG_DIALOG_FLAG_NORMAL, &open_buttons}, RG_DIALOG_END};
+    rg_gui_dialog(option->label, options, 0);
+    return RG_DIALOG_REDRAW;
+}
+
 // The others have nothing so far, and a menu does not work without an entry.
 static rg_gui_event_t open_menu(rg_gui_option_t *option, rg_gui_event_t event)
 {
@@ -308,6 +320,7 @@ void settings_menu(void)
         {0, _("Input"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("NES"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_nes},
         {0, _("SNES"),    NULL, RG_DIALOG_FLAG_NORMAL, &open_snes},
+        {0, _("N64"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_n64},
         {0, _("GBC"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_gbc},
         {0, _("GBA"),     NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},
         {0, _("Exult"),   NULL, RG_DIALOG_FLAG_NORMAL, &open_menu},

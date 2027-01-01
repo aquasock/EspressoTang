@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run on the PC what `n64` makes of a game, userland/c/n64_rom.h, against the same made in Python.
+"""Run on the PC what `n64` makes of a game, userland/c/n64_rom.h, against the same made in Python, and
+of the launcher's settings, userland/c/n64_settings.h.
 
     tests/n64/run.py                                     with games made up here
     tests/n64/run.py --support n64.program --games FOLDER  also with each game there
 """
 import argparse
 import concurrent.futures
+import json
 import pathlib
 import random
 import struct
@@ -21,10 +23,19 @@ MINIZ = ROOT / "build/launcher/retro-go/components/retro-go/libs/miniz"
 HOST = """
 #include <stdio.h>
 #include "n64_rom.h"
+#include "n64_settings.h"
 static uint32_t last;
 static void progress(uint32_t done, uint32_t all) { if (done < last || done > all) abort(); last = done; }
 int main(int argc, char **argv)
 {
+    if (argc == 2) {
+        static char text[4096];
+        uint8_t to[N64_SENT];
+        text[fread(text, 1, sizeof text - 1, stdin)] = 0;
+        n64_settings_read(text, atoi(argv[1]), to);
+        fwrite(to, 1, sizeof to, stdout);
+        return 0;
+    }
     n64_progress = progress;
     // Twice, as nothing may be left from the last.
     for (int i = 0; i < argc - 2; i++) {
@@ -33,7 +44,7 @@ int main(int argc, char **argv)
         if (why && i)
             return puts(why), 3;
         if (i)
-            printf("%u\\n", (unsigned)n64_out.done);
+            printf("%u %u\\n", (unsigned)n64_out.done, n64_out.saves);
         i += i == 1 ? argc : 0;
     }
     return 0;
@@ -81,10 +92,21 @@ def cartridge(size, crc=None, seed=1):
     return bytes(data)
 
 
-def support(starter=272, program=80_368, orig=58, seed=226):
-    body = random.Random(7).randbytes(starter + program)
-    head = struct.pack("<4s6I", b"ETN1", len(body), zlib.crc32(body), starter, orig, seed, program)
+LIST = {b"ABC_": 1, b"ABCJ": 4, b"ABCU": 2, b"XYZP": 5, b"ZZZ_": 0}
+
+
+def support(starter=272, program=80_368, orig=58, seed=226, name=b"ETN2", saves=b"".join(key + bytes([LIST[key]]) for key in sorted(LIST))):
+    body = random.Random(7).randbytes(starter + program) + saves
+    head = struct.pack("<4s7I", name, len(body), zlib.crc32(body), starter, orig, seed, program, len(saves))
     return head + struct.pack("<I", zlib.crc32(head)) + body
+
+
+def kind(game, more):
+    """What it saves in, by the list."""
+    at = 36 + sum(struct.unpack_from("<I", more, place)[0] for place in (12, 24))
+    found = {more[i:i + 4]: more[i + 4] for i in range(at, len(more), 5)}
+    number = bytes(game[0x3b:0x3f])
+    return found.get(number, found.get(number[:3] + b"_", 3))
 
 
 def up(data):
@@ -92,8 +114,8 @@ def up(data):
 
 
 def wanted(game, more):
-    _, _, _, starter, orig, seed, _, _ = struct.unpack("<4s7I", more[:32])
-    begin, program = bytearray(more[32:32 + starter]), more[32 + starter:]
+    _, _, _, starter, orig, seed, length, _, _ = struct.unpack("<4s8I", more[:36])
+    begin, program = bytearray(more[36:36 + starter]), more[36 + starter:36 + starter + length]
     data, number = bytearray(up(game) + program), SEEDS.get(zlib.crc32(game[0x40:0x1000]))
     if number:
         data = bytearray(up(data))
@@ -141,13 +163,15 @@ def main():
                 return ran.stdout.strip(), None
             data = made.read_bytes()
             made.unlink()
-            check("its size", int(ran.stdout) == len(data))
+            size, convert.saves = map(int, ran.stdout.split())
+            check("its size", size == len(data))
             return None, data
 
         def same(what, path, game, by=more, name="made"):
             why, data = convert(path, by, name)
             check(f"{what}: {why}", data is not None)
             check(what, data == wanted(game, by.read_bytes()))
+            check(f"{what}: what it saves in", asked.games or convert.saves == kind(game, by.read_bytes()))
 
         def refused(what, data, why, by=more):
             path = folder / "bad.z64"
@@ -162,7 +186,16 @@ def main():
                 for order in (0, 1, 3):
                     path.write_bytes(swapped(game, order))
                     same(f"{size} bytes, {crc}, order {order}", path, game)
-        for starter, program in ((4, 4), (0xfc0, 8), (100, PART - 100), (100, PART - 104), (272, (512 << 10) - 272)):
+        for number, saves in ((b"ABCE", 1), (b"ABCJ", 4), (b"ABCU", 2), (b"XYZP", 5), (b"XYZE", 3), (b"ZZZE", 0), (b"ABDE", 3), (b"ZZZZ", 0), (bytes(4), 3)):
+            game = bytearray(cartridge(5000))
+            game[0x3b:0x3f] = number
+            path.write_bytes(swapped(game, 1))
+            same(f"the list: {number}", path, bytes(game))
+            check(f"the list: {number}", convert.saves == saves)
+        by = folder / "others"
+        by.write_bytes(support(saves=b""))
+        same("an empty list", path, bytes(game), by)
+        for starter, program in ((4, 4), (0xfc0, 8), (100, PART - 100), (100, PART - 104), (272, (512 << 10) - 297)):
             by = folder / "others"
             by.write_bytes(support(starter, program, 0, 2))
             same(f"a program of {program}", path, game, by)
@@ -186,7 +219,7 @@ def main():
         refused("another start", bytes(4) + game[4:], "not a Nintendo 64 game")
         refused("another start, short", bytes(4) + game[4:5000], "not a Nintendo 64 game")
         for what, data in (("cut short", support()[:-1]), ("changed", support()[:-1] + b"x"), ("a changed head", support()[:13] + b"x" + support()[14:]),
-                           ("a place outside", support(orig=271)), ("another outside", support(seed=272)), ("too large", support(program=(512 << 10) - 271)), ("empty", b"")):
+                           ("a place outside", support(orig=271)), ("another outside", support(seed=272)), ("too large", support(program=(512 << 10) - 296)), ("empty", b""), ("of the first version", support(name=b"ETN1")), ("an odd list", support(saves=b"ABC_"))):
             by = folder / "others"
             by.write_bytes(data)
             refused("its program: " + what, game, "n64.program", by)
@@ -197,6 +230,28 @@ def main():
             path.write_bytes(game)
             same(f"64 MB, {crc}", path, game)
         refused("more than 64 MB", game + bytes(4), "larger")
+
+        # wii_pad.v starts with the same map.
+        bits = {"R": 1, "+": 2, "-": 4, "L": 5, "Down": 6, "Right": 7, "Up": 8, "Left": 9, "ZR": 10, "X": 11, "A": 12, "Y": 13, "B": 14, "ZL": 15}
+        buttons = "A", "B", "Z", "Start", "Up", "Down", "Left", "Right", "L", "R", "C Up", "C Down", "C Left", "C Right"
+        usual = "A", "B", "L", "+", "Up", "Down", "Left", "Right", "ZL", "R", "Right stick", "-", "Y", "X"
+
+        def settings(saves, text):
+            return subprocess.run([folder / "host", str(saves)], input=text.encode(), capture_output=True, check=True).stdout
+
+        def mapped(saves, chosen):
+            digits = [15] * 16
+            for place, button in enumerate(chosen):
+                if button in bits:
+                    digits[bits[button]] = place
+            digits[10] = 2 if digits[10] == 15 else digits[10]
+            return bytes([saves]) + sum(digit << 4 * i for i, digit in enumerate(digits)).to_bytes(8, "little")
+        check("the usual map", settings(3, "") == mapped(3, usual) == bytes([3]) + 0x81C0D264752BF39F.to_bytes(8, "little"))
+        for text in ("{}", "{", '{"Pad.A":"none such","Pad.Q":"B","Pad.B":5}', "x" * 4000):
+            check(f"settings of no use: {text[:20]}", settings(0, text) == mapped(0, usual))
+        for i in range(200):
+            chosen = random.Random(i).sample([*bits, "Right stick"], len(buttons))
+            check(f"buttons {chosen}", settings(i % 6, json.dumps({"Pad." + name: button for name, button in zip(buttons, chosen)})) == mapped(i % 6, chosen))
 
         if asked.games:
             def one(at, path):

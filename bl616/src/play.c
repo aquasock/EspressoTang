@@ -54,6 +54,10 @@
 #define N64_CHECK_MS 2000   // until it has its game's sum; half a second of silence is a wrong one
 #define N64_SAID_MS 100     // for the rest of a line; EspressoOS wants the card soon
 #define N64_TRIES 2
+#define N64_SET_MS 1000     // for its answer to the settings; half a second of silence is a wrong one
+#define N64_LOOK_MS 3000    // how often it is asked for what the game has saved
+#define N64_BLOCK 512u      // it is moved in these, with a sum: study/rdp/n64_save.v
+#define N64_CHOSEN 9        // the settings: play.h
 
 static volatile bool s_playing;
 static head_t s_program;
@@ -181,7 +185,26 @@ static bool sum(source_t *s, uint32_t size, uint32_t *crc)
     return true;
 }
 
+// How much it is, by the first of the settings.
+static const uint32_t n64_saves[] = { 0, 512, 2 << 10, 32 << 10, 96 << 10, 128 << 10 };
+
 static uint8_t *s_room; // for the battery save, had before the game so that there is one after it
+
+// The card's battery save, and room for the one that comes of the game.
+static const char *save_check(uint8_t *part, const uint32_t *sizes, uint32_t save)
+{
+    source_t s;
+    play_forget();
+    s_give_size[KEPT_BATTERY] = sizes[FILE_BATTERY];
+    if (sizes[FILE_BATTERY] && sizes[FILE_BATTERY] != save)
+        return "the save on the card is not this game's";
+    file_open(&s, FILE_BATTERY, part);
+    if (!sum(&s, sizes[FILE_BATTERY], &s_give_crc[KEPT_BATTERY]))
+        return "the save cannot be read";
+    free(s_room);
+    s_room = save ? play_memory(save) : NULL;
+    return save && !s_room ? "there is no memory for the battery save" : NULL;
+}
 
 static const char *whole_check(uint8_t *part, const uint32_t *sizes)
 {
@@ -193,9 +216,10 @@ static const char *whole_check(uint8_t *part, const uint32_t *sizes)
         s_n64 = true;
         if (s_game_size > PLAY_N64_MOST || word(head + 4) != s_game_size - N64_HEAD)
             return "the game's file is not whole";
+        if (s_settings_size != N64_CHOSEN || s_settings[0] >= sizeof(n64_saves) / sizeof(*n64_saves))
+            return "it is not known how the game is to be played";
         // `n64` has read it back, and the core sums what it gets.
-        play_forget();
-        return NULL;
+        return save_check(part, sizes, n64_saves[s_settings[0]]);
     }
     if (s_game_size == 0 || s_game_size > PLAY_WHOLE_MOST)
         return "the game is empty or too large";
@@ -205,17 +229,7 @@ static const char *whole_check(uint8_t *part, const uint32_t *sizes)
     file_open(&s, FILE_GAME, part);
     if (!sum(&s, s_game_size, &s_game_crc))
         return "the game cannot be read";
-    play_forget();
-    const uint32_t save = s_settings[CHOSEN - 1] << 10;
-    s_give_size[KEPT_BATTERY] = sizes[FILE_BATTERY];
-    if (sizes[FILE_BATTERY] && sizes[FILE_BATTERY] != save)
-        return "the save on the card is not this game's";
-    file_open(&s, FILE_BATTERY, part);
-    if (!sum(&s, sizes[FILE_BATTERY], &s_give_crc[KEPT_BATTERY]))
-        return "the save cannot be read";
-    free(s_room);
-    s_room = save ? play_memory(save) : NULL;
-    return save && !s_room ? "there is no memory for the battery save" : NULL;
+    return save_check(part, sizes, s_settings[CHOSEN - 1] << 10);
 }
 
 const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume, bool player)
@@ -795,8 +809,8 @@ static const char *whole_start(uint8_t *part, bool *gone)
     }
 }
 
-// ---- EspressoN64's core, the whole console too. It keeps nothing, and cannot be asked to stop:
-// RECONFIG ends the game.
+// ---- EspressoN64's core, the whole console too. What a game saves is fetched every few seconds
+// while it runs, so that RECONFIG loses little of it.
 
 // Until it says one of two lines, NULL for none: 0 or 1 for which, -1 for neither.
 static int n64_says(const char *one, const char *other, uint32_t ms)
@@ -816,7 +830,7 @@ static int n64_says(const char *one, const char *other, uint32_t ms)
     return -1;
 }
 
-// NULL and not `gone` if it has all of the game and runs it.
+// NULL and not `gone` if it has all of the game and runs it, or waits for the save.
 static const char *n64_give(uint8_t *part, bool *gone)
 {
     static uint8_t some[FRAME_DATA];
@@ -826,6 +840,16 @@ static const char *n64_give(uint8_t *part, bool *gone)
         // It says twice a second that it waits, and nothing once it gets a game.
         if (n64_says("N64 ready", NULL, START_MS))
             return attempt ? "the core does not wait for the game again" : "the core has not started";
+        uint8_t set[4 + N64_CHOSEN + 1] = { 'N', '6', '4', 'C' };
+        memcpy(set + 4, s_settings, N64_CHOSEN);
+        for (unsigned i = 0; i < N64_CHOSEN; i++)
+            set[4 + N64_CHOSEN] -= s_settings[i];
+        play_write(set, sizeof(set));
+        const int taken = n64_says("N64 set ok", "N64 set bad", N64_SET_MS);
+        if (taken == 1)
+            continue;
+        if (taken)
+            return "the core is older than this firmware";
         bool stopped = false;
         for (uint32_t left = s_game_size; left && !stopped;) {
             const uint32_t n = left < sizeof(some) ? left : sizeof(some);
@@ -849,39 +873,202 @@ static const char *n64_give(uint8_t *part, bool *gone)
     return "the core has not got the game whole";
 }
 
+// Which of these it has just said; a game may say something before it, without an end of a line.
+enum { N64_LIVES, N64_HOME, N64_NO_SAVE, N64_SAVE, N64_SAVED, N64_FILLED, N64_SAYS };
+static char s_tail[12];
+static bool s_home;  // HOME and - were held
+static bool s_whole; // s_room has all of one save
+static bool s_cut;   // one was not got to its end
+// Where the next one arrives, so that one cut off does not cost the last. Without the memory for it, over the last.
+static uint8_t *s_next;
+
+static int n64_said(uint8_t byte)
+{
+    static const char *const says[N64_SAYS] = { "N64ST ", "N64 home", "N64 save no", "N64 save is\r\n", "N64 save end", "N64 save ok" };
+    _Static_assert(sizeof("N64 save is ") <= sizeof(s_tail) + 1, "the longest");
+    memmove(s_tail, s_tail + 1, sizeof(s_tail) - 1);
+    s_tail[sizeof(s_tail) - 1] = byte;
+    for (int i = 0; i < N64_SAYS; i++) {
+        const size_t len = i == N64_SAVE ? 11 : strlen(says[i]);
+        if (memcmp(s_tail + sizeof(s_tail) - len, says[i], len))
+            continue;
+        s_home |= i == N64_HOME;
+        return i;
+    }
+    return -1;
+}
+
+static uint16_t n64_sum(const uint8_t *data)
+{
+    uint16_t sum = 0;
+    for (unsigned i = 0; i < N64_BLOCK; i++)
+        sum += data[i];
+    return sum;
+}
+
+// The card's save, or as a new cartridge's memory is, a block for each time it asks.
+static const char *n64_fill(uint8_t *part, uint32_t size)
+{
+    static uint8_t block[N64_BLOCK + 2];
+    source_t s;
+    uint32_t at = 0, asked = play_ms();
+    int tries = 0;
+    file_open(&s, FILE_BATTERY, part);
+    while (play_ms() - asked <= N64_CHECK_MS) {
+        const int byte = hear();
+        if (byte < 0) {
+            core_wait(1);
+            continue;
+        }
+        if (n64_said(byte) == N64_FILLED)
+            return at == size ? NULL : "the core has not got all of the save";
+        if (byte == '>' && at < size) {
+            if (!s_give_size[KEPT_BATTERY])
+                memset(block, 0xff, N64_BLOCK);
+            else if (!source_take(&s, block, N64_BLOCK))
+                return "the save cannot be read";
+            const uint16_t sum = n64_sum(block);
+            block[N64_BLOCK] = sum;
+            block[N64_BLOCK + 1] = sum >> 8;
+            at += N64_BLOCK;
+            tries = 0;
+        } else if (byte != '!' || at == 0) {
+            continue;
+        } else if (++tries == TRIES) {
+            break;
+        }
+        play_write(block, sizeof(block));
+        asked = play_ms();
+    }
+    return "the core has not got the save whole";
+}
+
+// What the game has saved since it was last asked, to s_room: N64_NO_SAVE, N64_SAVED, or -1. The
+// core says that there is none only when it has given the last one to its end.
+static int n64_fetch(uint32_t size)
+{
+    static uint8_t block[N64_BLOCK + 2];
+    uint32_t asked = play_ms();
+    int said = -1;
+    uint8_t *to = s_next ? s_next : s_room;
+    play_write("V", 1);
+    while (said != N64_NO_SAVE && said != N64_SAVE) {
+        const int byte = hear();
+        if (byte >= 0)
+            said = n64_said(byte);
+        else if (play_ms() - asked > N64_ASK_MS)
+            return -1;
+        else
+            core_wait(1);
+    }
+    s_cut = said == N64_SAVE;
+    if (!s_cut)
+        return said;
+    s_whole &= to != s_room;
+    for (uint32_t at = 0; at < size;) {
+        int tries = 0;
+        for (;;) {
+            unsigned have = 0;
+            bool open = false;
+            asked = play_ms();
+            while (have < sizeof(block) && play_ms() - asked <= SAVED_MS) {
+                const int byte = hear();
+                if (byte < 0)
+                    core_wait(1);
+                else if (open)
+                    block[have++] = byte;
+                else
+                    open = byte == '<';
+            }
+            if (have == sizeof(block) && n64_sum(block) == (block[N64_BLOCK] | block[N64_BLOCK + 1] << 8))
+                break;
+            if (++tries == TRIES)
+                return -1;
+            // What is left of this one must not pass for the next.
+            core_wait(SAVED_MS / 10);
+            while (hear() >= 0)
+                ;
+            play_write("-", 1);
+        }
+        memcpy(to + at, block, N64_BLOCK);
+        at += N64_BLOCK;
+        play_write("+", 1);
+    }
+    if (s_next) {
+        s_next = s_room;
+        s_room = to;
+    }
+    s_whole = true;
+    s_cut = false;
+    for (asked = play_ms(); play_ms() - asked <= N64_ASK_MS;) {
+        const int byte = hear();
+        if (byte < 0)
+            core_wait(1);
+        else if (n64_said(byte) == N64_SAVED)
+            return N64_SAVED;
+    }
+    return -1;
+}
+
 static const char *n64_start(uint8_t *part, bool *gone)
 {
-    static const char answer[] = "N64ST";
+    const uint32_t save = n64_saves[s_settings[0]];
     if (!card_take())
         return "the card does not answer";
     play_say("EspressoN64 is given the game");
     const char *wrong = n64_give(part, gone);
+    memset(s_tail, 0, sizeof(s_tail));
+    s_home = s_whole = s_cut = false;
+    if (!wrong && !*gone && save)
+        wrong = n64_fill(part, save);
     // After RECONFIG, EspressoOS needs the card.
     card_give();
     if (wrong || *gone)
         return wrong;
     play_say("EspressoN64 runs");
-    uint32_t heard = play_ms(), asked = heard;
-    unsigned match = 0; // of the answer; a game may say something too, without an end of a line
-    for (;;) {
-        for (int byte; (byte = hear()) >= 0;) {
-            match = byte == answer[match] ? match + 1 : byte == answer[0];
-            if (match == sizeof(answer) - 1) {
-                match = 0;
+    s_next = save ? play_memory(save) : NULL;
+    uint32_t heard = play_ms(), asked = heard, looked = heard;
+    bool lost = false; // no answer at the end
+    while (!s_home) {
+        for (int byte; (byte = hear()) >= 0;)
+            if (n64_said(byte) == N64_LIVES)
                 heard = play_ms();
-            }
-        }
         const uint32_t now = play_ms();
         if (now - heard > GONE_MS) {
             *gone = true;
-            return NULL;
+            break;
         }
         if (now - asked >= N64_ASK_MS) {
             asked = now;
             play_write("?", 1);
         }
+        if (save && !s_home && now - looked >= N64_LOOK_MS) {
+            if (n64_fetch(save) >= 0)
+                heard = play_ms();
+            looked = play_ms();
+        }
         core_wait(1);
     }
+    if (!*gone) {
+        play_say("EspressoN64 is left");
+        for (int attempt = 0; save && attempt < TRIES; attempt++) {
+            const int got = n64_fetch(save);
+            lost = got < 0;
+            if (got >= 0)
+                break;
+        }
+    }
+    free(s_next);
+    s_next = NULL;
+    if (s_whole) {
+        // One that is as it was is not news.
+        const uint32_t crc = crc32_update(0, s_room, save);
+        if (!s_give_size[KEPT_BATTERY] || crc != s_give_crc[KEPT_BATTERY]) {
+            s_kept[KEPT_BATTERY] = (kept_t){ s_room, save, crc };
+            s_room = NULL;
+        }
+    }
+    return lost || s_cut ? "the battery save could not be read" : NULL;
 }
 
 const char *play_run(uint8_t *part, bool *flash)

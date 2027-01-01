@@ -4,7 +4,7 @@
 // their firmware/boot/load.c and firmware/include, the same but for the name. TinySNES has no
 // player: its core is held in reset while it is given the game and the battery save, and again
 // when HOME and - are held, to read the save. EspressoN64's core has no player either and is
-// known by its game's file, which starts as the core wants it. No hardware here: tests/play runs it.
+// known by its game's file, which starts as the core wants it; it gives the save while the game runs. No hardware here: tests/play runs it.
 #ifndef PLAY_H
 #define PLAY_H
 
@@ -19,7 +19,8 @@
 
 // The player's settings for the next game, in hex; it keeps its own with NULL. For TinySNES
 // they are ten bytes: the pad's map, the picture, the volume's two, all three as its frames have
-// them, and how many KB the cartridge's battery keeps.
+// them, and how many KB the cartridge's battery keeps. For EspressoN64 they are nine: what the
+// game saves in, and the pad's map, both as its study/rdp/n64_sys.v has them.
 bool play_settings(const char *hex);
 
 // Before the core is touched, with the card: look at the files, whose sizes
