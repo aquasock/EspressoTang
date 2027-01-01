@@ -33,6 +33,7 @@ ROWS = [*range(14), 14, 14, *range(14, 34)]
 SYSTEMS = {
     "nes": (355, 0.75, 1.25),       # dark red
     "snes": (268, 0.5, 1.35),       # purple
+    "n64": (18, 0.5, 1.15),         # copper
     "gb": (140, 0.6, 1.1),          # green
     "gbc": (322, 0.6, 1.25),        # berry
     "gba": (220, 0.65, 1.35),       # dark blue

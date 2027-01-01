@@ -18,14 +18,14 @@
     extern const binfile_t picture_##name;
 #define SYSTEM(name) PICTURE(list_##name) PICTURE(page_##name)
 
-SYSTEM(nes) SYSTEM(snes) SYSTEM(gb) SYSTEM(gbc) SYSTEM(gba) SYSTEM(gw) SYSTEM(sms) SYSTEM(gg)
+SYSTEM(nes) SYSTEM(snes) SYSTEM(n64) SYSTEM(gb) SYSTEM(gbc) SYSTEM(gba) SYSTEM(gw) SYSTEM(sms) SYSTEM(gg)
 SYSTEM(md) SYSTEM(col) SYSTEM(pce) SYSTEM(lnx) SYSTEM(msx) SYSTEM(favorite) SYSTEM(recent)
 PICTURE(background_doom) PICTURE(list_doom) // The theme has no picture for it
 
 #define BOTH(name) &picture_list_##name, &picture_page_##name
 
 const binfile_t *pixel_images[] = {
-    BOTH(nes), BOTH(snes), BOTH(gb), BOTH(gbc), BOTH(gba), BOTH(gw), BOTH(sms), BOTH(gg),
+    BOTH(nes), BOTH(snes), BOTH(n64), BOTH(gb), BOTH(gbc), BOTH(gba), BOTH(gw), BOTH(sms), BOTH(gg),
     BOTH(md), BOTH(col), BOTH(pce), BOTH(lnx), BOTH(msx), BOTH(favorite), BOTH(recent),
     &picture_background_doom, &picture_list_doom, 0,
 };

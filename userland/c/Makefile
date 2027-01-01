@@ -9,7 +9,7 @@
 
 include common.mk
 
-PROGRAMS   := fbtest gbc nes play snes
+PROGRAMS   := fbtest gbc n64 nes play snes
 CFLAGS     += -Wall -Wextra -Werror
 
 .PHONY: all
@@ -36,13 +36,13 @@ ZIP        := -I$(MINIZ) -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_DEFLATE_API
 $(LAUNCHER)/got: $(wildcard ../launcher/get.sh ../launcher/patches/* ../launcher/port/*.*)
 	$(MAKE) -C ../launcher BUILD=$(LAUNCHER) $@
 
-$(BUILD)/snes.o: CFLAGS += $(ZIP)
-$(BUILD)/snes.o: $(LAUNCHER)/got
+$(BUILD)/snes.o $(BUILD)/n64.o: CFLAGS += $(ZIP)
+$(BUILD)/snes.o $(BUILD)/n64.o: $(LAUNCHER)/got
 
 $(BUILD)/miniz.o: $(LAUNCHER)/got Makefile common.mk
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(ZIP) -w -c -o $@ $(MINIZ)/miniz.c
 
-$(BUILD)/bin/snes: $(BUILD)/miniz.o
+$(BUILD)/bin/snes $(BUILD)/bin/n64: $(BUILD)/miniz.o
 
 -include $(wildcard $(BUILD)/*.d)

@@ -3,7 +3,8 @@
 // what was saved in it, keep what it saves, and see when it is over. The protocol is that of
 // their firmware/boot/load.c and firmware/include, the same but for the name. TinySNES has no
 // player: its core is held in reset while it is given the game and the battery save, and again
-// when HOME and - are held, to read the save. No hardware here: tests/play runs it.
+// when HOME and - are held, to read the save. EspressoN64's core has no player either and is
+// known by its game's file, which starts as the core wants it. No hardware here: tests/play runs it.
 #ifndef PLAY_H
 #define PLAY_H
 
@@ -13,6 +14,7 @@
 
 #define PLAY_GAME_MOST (4u << 20) // TinyGBC's CART_MAX; TinyNES's is 2 MB, and each player says its own
 #define PLAY_WHOLE_MOST (64u + (8u << 20)) // without a player: a header, and TinySNES's largest
+#define PLAY_N64_MOST (12u + (68u << 20)) // EspressoN64's largest game with what goes behind it
 #define PLAY_SAVE_MOST (192u << 10) // a state holds the cartridge's memory, of which there may be 128 KB
 
 // The player's settings for the next game, in hex; it keeps its own with NULL. For TinySNES
@@ -24,7 +26,7 @@ bool play_settings(const char *hex);
 // these are by their FILE_ number, 0 for none. NULL if they can be
 // sent, else why not. `part` has PART sectors and starts a cache line. What was
 // kept from the last game is gone. With `resume` the game goes on from the state.
-// Without `player` the core is TinySNES's.
+// Without `player` the core is TinySNES's or EspressoN64's.
 const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume, bool player);
 
 // Once the core has started. Returns when the game is over. NULL if nothing
@@ -47,7 +49,7 @@ const kept_t *play_kept(unsigned which);
 void play_forget(void);
 
 // Provided by the rest of the firmware, or the test.
-void play_uart(bool player); // at the players' speed, or EspressoOS's; nothing is waiting then
+void play_uart(bool player); // at the players' speed, or EspressoOS's and EspressoN64's; nothing is waiting then
 size_t play_read(uint8_t *out, size_t max);
 void play_write(const void *data, size_t len);
 uint32_t play_ms(void);

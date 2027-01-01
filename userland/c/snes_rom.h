@@ -12,7 +12,7 @@
 #include <strings.h>
 #include <unistd.h>
 
-#include "miniz.h"
+#include "zip.h"
 
 #define SNES_HEADER 64
 #define SNES_MOST (8 << 20) // the core's loader has 23 bits of address
@@ -76,34 +76,14 @@ static void snes_put(const uint8_t *data, uint32_t len)
     }
 }
 
-static unsigned snes_half(const uint8_t *p)
-{
-    return p[0] | p[1] << 8;
-}
-
-static uint32_t snes_word(const uint8_t *p)
-{
-    return snes_half(p) | (uint32_t)snes_half(p + 2) << 16;
-}
-
-static bool snes_read(int fd, uint32_t at, void *to, uint32_t len)
-{
-    if (lseek(fd, at, SEEK_SET) != (off_t)at)
-        return false;
-    for (ssize_t n; len; len -= n, to = (uint8_t *)to + n)
-        if ((n = read(fd, to, len)) <= 0)
-            return false;
-    return true;
-}
-
 // How well it looks like a header: tang_snes_load.c of TinyTang's firmware weighs the same.
 static int snes_score(const uint8_t *h)
 {
-    const unsigned sum = snes_half(h + 0x1e), map = h[0x15] & 15;
+    const unsigned sum = zip_half(h + 0x1e), map = h[0x15] & 15;
     bool text = true;
     for (int i = 0x10; i < 0x15; i++)
         text &= h[i] >= 0x20 && h[i] <= 0x7e;
-    return (sum && (sum ^ snes_half(h + 0x1c)) == 0xffff ? 3 : 0) + (map <= 3 || map == 5 ? 2 : 0) +
+    return (sum && (sum ^ zip_half(h + 0x1c)) == 0xffff ? 3 : 0) + (map <= 3 || map == 5 ? 2 : 0) +
            (h[0x17] >= 1 && h[0x17] <= 13) + text;
 }
 
@@ -155,7 +135,7 @@ static const char *snes_plain(int from, uint32_t size)
     static uint8_t some[SNES_PART];
     for (uint32_t at = 0; at < size;) {
         const uint32_t n = size - at < sizeof some ? size - at : sizeof some;
-        if (!snes_read(from, at, some, n))
+        if (!zip_read(from, at, some, n))
             return "it cannot be read";
         snes_put(some, n);
         at += n;
@@ -178,92 +158,18 @@ static bool snes_named(const char *name, size_t length)
     return length > 4 && (!strncasecmp(name + length - 4, ".sfc", 4) || !strncasecmp(name + length - 4, ".smc", 4));
 }
 
-static const char *snes_unzip(int from, uint32_t size)
-{
-    static uint8_t in[SNES_PART], window[TINFL_LZ_DICT_SIZE];
-    static tinfl_decompressor inflater;
-    static const char broken[] = "the zip is damaged";
-    uint8_t end[22], entry[46], name[256];
-    // Its directory is told of at the end, before a comment there may be.
-    uint32_t at = 0;
-    const uint32_t tail = size < sizeof in ? size : sizeof in;
-    if (tail < sizeof end || !snes_read(from, size - tail, in, tail))
-        return broken;
-    for (at = tail - sizeof end; snes_word(in + at) != 0x06054b50 || at + sizeof end + snes_half(in + at + 20) != tail; at--)
-        if (!at)
-            return broken;
-    memcpy(end, in + at, sizeof end);
-    at = snes_word(end + 16);
-    for (unsigned left = snes_half(end + 10);; left--) {
-        if (!left)
-            return "there is no .sfc or .smc in the zip";
-        if (!snes_read(from, at, entry, sizeof entry) || snes_word(entry) != 0x02014b50)
-            return broken;
-        const unsigned length = snes_half(entry + 28), short_ = length < sizeof name ? length : sizeof name;
-        // Of a long one, its end.
-        if (!snes_read(from, at + sizeof entry + length - short_, name, short_))
-            return broken;
-        if (snes_named((char *)name, short_))
-            break;
-        at += sizeof entry + length + snes_half(entry + 30) + snes_half(entry + 32);
-    }
-    const uint32_t crc = snes_word(entry + 16), whole = snes_word(entry + 24), local = snes_word(entry + 42);
-    uint32_t packed = snes_word(entry + 20);
-    const unsigned method = snes_half(entry + 10);
-    if (whole > SNES_MOST + 512)
-        return "larger than the 8 MB there is room for";
-    if (entry[8] & 1 || (method && method != 8))
-        return "the zip is of a kind that is not known here";
-    if (!snes_read(from, local, entry, 30) || snes_word(entry) != 0x04034b50)
-        return broken;
-    at = local + 30 + snes_half(entry + 26) + snes_half(entry + 28);
-    snes_start(whole);
-    uint32_t sum = 0, made = 0, have = 0, used = 0, where = 0;
-    tinfl_init(&inflater);
-    for (tinfl_status status = TINFL_STATUS_NEEDS_MORE_INPUT; status != TINFL_STATUS_DONE;) {
-        if (used == have && packed) {
-            have = packed < sizeof in ? packed : sizeof in;
-            used = 0;
-            if (!snes_read(from, at, in, have))
-                return broken;
-            at += have;
-            packed -= have;
-        }
-        const uint8_t *data = in + used;
-        size_t taken = have - used, given;
-        if (method) {
-            given = sizeof window - where;
-            data = window + where;
-            status = tinfl_decompress(&inflater, in + used, &taken, window, window + where, &given,
-                                      packed ? TINFL_FLAG_HAS_MORE_INPUT : 0);
-            if (status < TINFL_STATUS_DONE || (status == TINFL_STATUS_NEEDS_MORE_INPUT && !packed))
-                return broken;
-            where = (where + given) % sizeof window;
-        } else {
-            given = taken;
-            status = packed ? TINFL_STATUS_NEEDS_MORE_INPUT : TINFL_STATUS_DONE;
-        }
-        used += taken;
-        made += given;
-        if (made > whole)
-            return broken;
-        sum = mz_crc32(sum, data, given);
-        snes_put(data, given);
-    }
-    return made == whole && sum == crc ? NULL : broken;
-}
-
 static const char *snes_make(int from, struct snes_rom *rom)
 {
     uint8_t start[4] = { 0 };
     const off_t size = lseek(from, 0, SEEK_END);
-    if (size < 0 || !snes_read(from, 0, start, size < 4 ? size : 4))
+    if (size < 0 || !zip_read(from, 0, start, size < 4 ? size : 4))
         return "it cannot be read";
     if (size > SNES_MOST + 512)
         return "larger than the 8 MB there is room for";
     const char *why;
     if (!memcmp(start, "PK\3\4", 4)) {
-        why = snes_unzip(from, size);
+        why = zip_first(from, size, snes_named, "there is no .sfc or .smc in the zip", SNES_MOST + 512,
+                        "larger than the 8 MB there is room for", snes_start, snes_put);
     } else {
         snes_start(size);
         why = snes_plain(from, size);
@@ -306,7 +212,7 @@ static bool snes_there(const char *path, uint32_t size)
     bool good = fd >= 0;
     for (uint32_t at = 0; good && at < size;) {
         const uint32_t n = size - at < sizeof some ? size - at : sizeof some, head = at ? 0 : SNES_HEADER;
-        good = snes_read(fd, at, some, n);
+        good = zip_read(fd, at, some, n);
         if (good)
             sum = mz_crc32(sum, some + head, n - head);
         at += n;

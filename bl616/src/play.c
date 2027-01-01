@@ -47,10 +47,18 @@
 #define SAVED_MS 200        // for an answer
 #define CHOSEN 10           // the settings: play.h
 
+// EspressoN64's core, as its study/rdp/n64_sys.v has it: text, at EspressoOS's speed.
+#define N64_MAGIC 0x5234364eu // "N64R", how many bytes follow and their sum: the game's file starts so
+#define N64_HEAD 12u
+#define N64_ASK_MS 500      // it says something only when asked
+#define N64_CHECK_MS 2000   // until it has its game's sum; half a second of silence is a wrong one
+#define N64_SAID_MS 100     // for the rest of a line; EspressoOS wants the card soon
+#define N64_TRIES 2
+
 static volatile bool s_playing;
 static head_t s_program;
 static uint32_t s_game_size, s_game_crc;
-static bool s_resume, s_player;
+static bool s_resume, s_player, s_n64;
 
 // In the order of KEPT_: what the card has, for the player.
 static const unsigned s_file_of[KEPT] = { FILE_BATTERY, FILE_STATE, FILE_CLOCK };
@@ -100,6 +108,11 @@ static void put(uint8_t *to, uint32_t word)
 {
     for (int i = 0; i < 4; i++)
         to[i] = word >> 8 * i;
+}
+
+static uint32_t word(const uint8_t *from)
+{
+    return from[0] | from[1] << 8 | from[2] << 16 | (uint32_t)from[3] << 24;
 }
 
 // ---- What is sent: a program, a game behind its own head, or what is in memory.
@@ -174,6 +187,16 @@ static const char *whole_check(uint8_t *part, const uint32_t *sizes)
 {
     source_t s;
     s_game_size = sizes[FILE_GAME];
+    uint8_t head[N64_HEAD];
+    file_open(&s, FILE_GAME, part);
+    if (s_game_size > N64_HEAD && source_take(&s, head, N64_HEAD) && word(head) == N64_MAGIC) {
+        s_n64 = true;
+        if (s_game_size > PLAY_N64_MOST || word(head + 4) != s_game_size - N64_HEAD)
+            return "the game's file is not whole";
+        // `n64` has read it back, and the core sums what it gets.
+        play_forget();
+        return NULL;
+    }
     if (s_game_size == 0 || s_game_size > PLAY_WHOLE_MOST)
         return "the game is empty or too large";
     if (s_settings_size != CHOSEN)
@@ -199,6 +222,7 @@ const char *play_check(uint8_t *part, const uint32_t *sizes, bool resume, bool p
 {
     s_resume = resume;
     s_player = player;
+    s_n64 = false;
     const uint32_t game_size = sizes[FILE_GAME];
     source_t s;
     uint32_t crc;
@@ -771,15 +795,104 @@ static const char *whole_start(uint8_t *part, bool *gone)
     }
 }
 
+// ---- EspressoN64's core, the whole console too. It keeps nothing, and cannot be asked to stop:
+// RECONFIG ends the game.
+
+// Until it says one of two lines, NULL for none: 0 or 1 for which, -1 for neither.
+static int n64_says(const char *one, const char *other, uint32_t ms)
+{
+    const uint32_t start = play_ms();
+    do {
+        for (int byte; (byte = hear()) >= 0;) {
+            if (!hear_line(byte))
+                continue;
+            if (strstr(s_heard.line, one))
+                return 0;
+            if (other && strstr(s_heard.line, other))
+                return 1;
+        }
+        core_wait(1);
+    } while (play_ms() - start <= ms);
+    return -1;
+}
+
+// NULL and not `gone` if it has all of the game and runs it.
+static const char *n64_give(uint8_t *part, bool *gone)
+{
+    static uint8_t some[FRAME_DATA];
+    for (int attempt = 0; attempt < N64_TRIES; attempt++) {
+        source_t s;
+        file_open(&s, FILE_GAME, part);
+        // It says twice a second that it waits, and nothing once it gets a game.
+        if (n64_says("N64 ready", NULL, START_MS))
+            return attempt ? "the core does not wait for the game again" : "the core has not started";
+        bool stopped = false;
+        for (uint32_t left = s_game_size; left && !stopped;) {
+            const uint32_t n = left < sizeof(some) ? left : sizeof(some);
+            if (!source_take(&s, some, n))
+                return "the card cannot be read";
+            play_write(some, n);
+            left -= n;
+            core_wait(0);
+            // Who speaks now is the core, which has missed something, or after RECONFIG
+            // EspressoOS, to which the rest would be what somebody types.
+            stopped = left && hear() >= 0;
+        }
+        const int got = n64_says("64 rom bad", "N64 rom ok", stopped ? N64_SAID_MS : N64_CHECK_MS);
+        if (got == 1 && !stopped)
+            return NULL;
+        if (got < 0) {
+            *gone = stopped;
+            return stopped ? NULL : "the core does not answer";
+        }
+    }
+    return "the core has not got the game whole";
+}
+
+static const char *n64_start(uint8_t *part, bool *gone)
+{
+    static const char answer[] = "N64ST";
+    if (!card_take())
+        return "the card does not answer";
+    play_say("EspressoN64 is given the game");
+    const char *wrong = n64_give(part, gone);
+    // After RECONFIG, EspressoOS needs the card.
+    card_give();
+    if (wrong || *gone)
+        return wrong;
+    play_say("EspressoN64 runs");
+    uint32_t heard = play_ms(), asked = heard;
+    unsigned match = 0; // of the answer; a game may say something too, without an end of a line
+    for (;;) {
+        for (int byte; (byte = hear()) >= 0;) {
+            match = byte == answer[match] ? match + 1 : byte == answer[0];
+            if (match == sizeof(answer) - 1) {
+                match = 0;
+                heard = play_ms();
+            }
+        }
+        const uint32_t now = play_ms();
+        if (now - heard > GONE_MS) {
+            *gone = true;
+            return NULL;
+        }
+        if (now - asked >= N64_ASK_MS) {
+            asked = now;
+            play_write("?", 1);
+        }
+        core_wait(1);
+    }
+}
+
 const char *play_run(uint8_t *part, bool *flash)
 {
     bool gone = false;
     memset(&s_heard, 0, sizeof(s_heard));
     s_playing = true;
-    play_uart(true);
+    play_uart(!s_n64);
     saving_stop();
     memset(s_lost, 0, sizeof(s_lost));
-    const char *wrong = s_player ? start(part, &gone) : whole_start(part, &gone);
+    const char *wrong = s_player ? start(part, &gone) : s_n64 ? n64_start(part, &gone) : whole_start(part, &gone);
     free(s_room);
     s_room = NULL;
     saving_stop();

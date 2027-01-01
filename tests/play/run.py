@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run what the BL616 does to play a game, bl616/src/play.c, on the PC, against
-a TinyNES or TinyGBC that takes programs as its boot ROM does, and a TinySNES that takes frames.
+a TinyNES or TinyGBC that takes programs as its boot ROM does, a TinySNES that takes frames, and an
+EspressoN64 that takes its game as n64_sys.v does.
 
     tests/play/run.py             with a link, a card and a user that do as asked
     tests/play/run.py --mutants   show that planted bugs are caught
@@ -105,9 +106,22 @@ MUTANTS = [
     ("play.c", "    card_give();\n    hold_core(false);", "    hold_core(false);"),
     ("play.c", 'play_say("TinySNES is left");\n            hold_core(true);', 'play_say("TinySNES is left");'),
     ("play.c", "if (crc != s_give_crc[KEPT_BATTERY]) {", "if (true) {"),
-    ("play.c", "            *gone = true;\n            return NULL;", "            return NULL;"),
+    ("play.c", "if (play_ms() - s_heard.frame_ms > GONE_MS) {\n            *gone = true;", "if (play_ms() - s_heard.frame_ms > GONE_MS) {"),
     ("play.c", "!(s_reply[0] & 0x80)", "!(s_reply[1] & 0x80)"),
     ("core.c", "(s_files[FILE_PROGRAM].count && !s_files[FILE_GAME].count)", "false"),
+    ("play.c", "s_game_size > PLAY_N64_MOST || ", ""),
+    ("play.c", "word(head + 4) != s_game_size - N64_HEAD", "false"),
+    ("play.c", "    s_n64 = false;\n", ""),
+    ("play.c", "play_uart(!s_n64);", "play_uart(true);"),
+    ("play.c", "stopped = left && hear() >= 0;", "stopped = false;"),
+    ("play.c", "attempt < N64_TRIES", "attempt < 1"),
+    ("play.c", "if (got == 1 && !stopped)", "if (got >= 0)"),
+    ("play.c", "*gone = stopped;", "*gone = false;"),
+    ("play.c", "    card_give();\n    if (wrong || *gone)", "    if (wrong || *gone)"),
+    ("play.c", "match + 1 : byte == answer[0];", "match + 1 : 0;"),
+    ("play.c", '            play_write("?", 1);\n', ""),
+    ("play.c", "if (now - heard > GONE_MS) {", "if (false) {"),
+    ("play.c", "if (now - heard > GONE_MS) {\n            *gone = true;", "if (now - heard > GONE_MS) {"),
 ]
 PROGRAM_AT = 0x40000000
 CLOCK_AT = 0x40380a40
@@ -468,6 +482,81 @@ class Whole:
         return data
 
 
+class N64:
+    """EspressoN64's core, as its n64_sys.v has it: text, at EspressoOS's speed."""
+    box, pads = {}, []
+
+    def __init__(self, now, **ways):
+        self.now, self.ways, self.out, self.input = now, ways, [], b""
+        self.next_line, self.last_in = now + 500, now
+        self.size = None            # of the game that is coming
+        self.game, self.asked, self.games = bytearray(), 0, 0
+        self.plays_at = 1 << 32
+        self.stopped = None         # when RECONFIG was pressed
+        self.typed = b""            # what EspressoOS got after that
+
+    def way(self, name, default=0):
+        return self.ways.get(name, default)
+
+    def say(self, text, after=0):
+        self.out.append((self.now + after, text.encode()))
+
+    def take(self, data):
+        if self.stopped is not None:
+            self.typed += data if self.now > self.stopped + 3000 else b""
+            return
+        if self.plays_at <= self.now:
+            check("only questions", data == b"?")
+            self.asked += 1
+            if not self.way("mute"):
+                # What a game says has no end of a line, and may look like it.
+                self.say(self.way("says", "") + "N64ST " + "0123456789abcdef0123456789abcdef01234567" + "\r\n")
+            return
+        self.last_in = self.now
+        if self.size is None:
+            self.input += data
+            at = self.input.find(b"N64R")
+            if at < 0 or len(self.input) < at + 12:
+                return
+            self.size, self.sum = struct.unpack("<II", self.input[at + 4:at + 12])
+            self.game, data = bytearray(), self.input[at + 12:]
+            self.games += 1
+        if self.way("loses") >= self.games and not self.game:
+            data = data[1:]
+        self.game += data
+        if len(self.game) > self.way("reconfig_at", 1 << 32):
+            self.stopped = self.now
+            self.say("EspressoTang boot ROM\r\n", 3000)
+            return
+        if len(self.game) >= self.size:
+            if sum(self.game) & 0xffffffff == self.sum:
+                self.say("N64 rom ok  \r\n")
+                self.plays_at, self.ends = self.now, self.now + self.way("minutes", 1) * 60_000
+            else:
+                self.bad()
+
+    def bad(self):
+        self.say("N64 rom bad \r\n")
+        self.size, self.input, self.next_line = None, b"", self.now + 500
+
+    def read(self, most):
+        if self.stopped is None and self.plays_at <= self.now and self.now > self.ends:
+            self.stopped = self.now
+            self.say("EspressoTang boot ROM\r\n", 3000)
+        if self.stopped is None and self.size is not None and self.plays_at > self.now and self.now - self.last_in >= 500:
+            self.bad()
+        if self.stopped is None and self.size is None and self.now >= self.next_line and not self.way("deaf"):
+            self.next_line = self.now + 500
+            self.say("N64 ready   \r\n")
+        data = b""
+        while self.out and self.out[0][0] <= self.now and len(data) < most:
+            at, said = self.out.pop(0)
+            data, left = data + said[:most - len(data)], said[most - len(data):]
+            if left:
+                self.out.insert(0, (at, left))
+        return data
+
+
 class Board:
     def __init__(self, lib):
         self.lib, self.nes, self.ways, self.speeds = lib, None, {}, []
@@ -478,6 +567,8 @@ class Board:
             self.speeds.append(tinynes)
             if tinynes:
                 self.nes = (Whole if self.whole else Player)(self.now.value, **self.ways)
+            elif self.n64 and self.nes is None:
+                self.nes = N64(self.now.value, **self.ways)
 
         @C.CFUNCTYPE(C.c_uint, C.POINTER(C.c_ubyte), C.c_uint)
         def read(to, most):
@@ -495,6 +586,8 @@ class Board:
         def write(data, count):
             self.nes.now = self.now.value
             self.nes.take(C.string_at(data, count))
+            if self.n64:
+                self.now.value += count // 500      # as long as it takes
         self.keep = uart, read, write
         for name, function in zip(("on_uart", "on_read", "on_write"), self.keep):
             C.c_void_p.in_dll(lib, name).value = C.cast(function, C.c_void_p).value
@@ -539,7 +632,7 @@ class Board:
             places[2] = [places[2][0], 1]
         lib.host_reset()
         self.speeds.clear()
-        self.whole = "program" in skip
+        self.whole, self.n64 = "program" in skip, game[:4] == b"N64R"
         self.card_kept = False
         self.nes, self.ways, self.end = None, ways, self.now.value + LIMIT + 60_000 * ways.get("minutes", 1)
         self.disk = C.create_string_buffer(disk, len(disk))
@@ -756,6 +849,38 @@ def test(lib):
     check("whole: it cannot be read after", board.run(core, program, game, leaves=left, mute=range(34, 99), **whole) == 1
           and board.kept() == ({}, "the battery save could not be read") and board.events == there + back)
 
+    # EspressoN64's core, which has no player either.
+    def n64_file(size):
+        data = rng.randbytes(size)
+        return b"N64R" + struct.pack("<II", size, sum(data)) + data
+    n64 = {"skip": ("program",), "settings": b"\0"}
+    n64_there = [event if event != "tinynes" else "espresso" for event in there]
+    for size in (8, 500, 504, 40_960, 1 << 20, 3 << 20):
+        game = n64_file(size)
+        check(f"N64, {size}", board.run(core, program, game, seed=size, **n64) == 0)
+        check("N64: all of it, once", board.nes.game == game[12:] and board.nes.games == 1)
+        check("N64: in order, and the FPGA has loaded its flash itself", board.events == n64_there and board.said == "" and "cut off" in board.last())
+        check("N64: at EspressoOS's speed", board.speeds == [0, 0])
+        check("N64: the card is free", not board.card_kept)
+        check(f"N64: seen soon: {board.took}", 60_000 < board.took - size // 500 < 65_000 and board.nes.asked > 100)
+        check("N64: nothing is kept", board.kept() == ({}, None) and "EspressoN64 runs" in board.lines)
+    check("N64: nothing typed at EspressoOS", board.nes.typed == b"")
+    check("N64: four minutes", board.run(core, program, game, minutes=4, **n64) == 0 and board.took > 240_000)
+    for says in ("x" * 300, "N64S", "N64N64SN", "line\r\nand more"):
+        check(f"N64: a game that says {says[:8]}", board.run(core, program, game, says=says, **n64) == 0 and board.took > 60_000)
+    check("N64: a byte lost once", board.run(core, program, game, loses=1, **n64) == 0 and board.nes.games == 2 and board.nes.game == game[12:])
+    for what, why, ways in (("says nothing", "not started", {"deaf": 1}), ("always loses one", "not got the game whole", {"loses": 9})):
+        check("N64: one that " + what, board.run(core, program, game, **n64, **ways) == 1 and why in board.last())
+        check("N64: back after one that " + what, board.events[-3:] == back and board.events.count("take") <= board.events.count("give"))
+    check("N64: RECONFIG while it is sent", board.run(core, program, game, reconfig_at=100_000, **n64) == 0 and board.events == n64_there
+          and "EspressoN64 runs" not in board.lines)
+    check(f"N64: then hardly anything is typed: {len(board.nes.typed)}", len(board.nes.typed) <= 1024)
+    board.run(core, program, game, **n64)
+    check("N64: a read error", board.run(core, program, game, faults={"fail_read": reads.value}, **n64) == 1 and "cannot be read" in board.last()
+          and board.events[-3:] == back)
+    check("N64: TinySNES after it", board.run(core, program, rng.randbytes(40_000), **whole) == 0 and board.nes.log == ["held", "runs", "held"])
+    game = rng.randbytes(40_000)
+
     def refused(what, why, core=core, program=program, game=game, **more):
         check(what, board.run(core, program, game, **more) == 1)
         check(what + ": untouched", not {"erase", "reload", "tinynes"} & set(board.events))
@@ -778,6 +903,9 @@ def test(lib):
     refused("whole: no memory", "no memory", faults={"no_memory": 100}, **whole)
     refused("whole: too large", "too large", size=(8 << 20) + 65, **whole)
     refused("whole: cut short", "cannot be read", cut=1, **whole)
+    refused("N64: cut short", "not whole", game=n64_file(5000)[:-1], **n64)
+    refused("N64: too long", "not whole", game=n64_file(5000) + b"\0", **n64)
+    refused("N64: too large", "not whole", game=b"N64R" + struct.pack("<II", (68 << 20) + 1, 0) + bytes(50), size=(68 << 20) + 13, **n64)
     check("a player without a game", board.run(core, program, game, skip=("game",)) == 1 and board.events == [])
     check("only a core after a game", board.run(core, program, game) == 0 and
           board.run(core, program, game, skip=("program", "game")) == 0 and board.events == loaded[:-1])

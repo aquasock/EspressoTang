@@ -4,7 +4,7 @@
 
     tools/covers.py CARD [--system nes] [--replace] [--full]
 
-For each game in CARD/media/nes, gb, gbc and snes without a cover its box is taken
+For each game in CARD/media/nes, gb, gbc, snes and n64 without a cover its box is taken
 from the collection github.com/libretro-thumbnails, by its name, made to fit the
 launcher's panel and stored in CARD/launcher_media/artwork. --replace makes those
 that are there again; --full keeps all colours, at three times the size. What was
@@ -30,7 +30,8 @@ CACHE = pathlib.Path(__file__).resolve().parent.parent / "build/covers"
 SYSTEMS = {"nes": "Nintendo_-_Nintendo_Entertainment_System",
            "gb": "Nintendo_-_Game_Boy",
            "gbc": "Nintendo_-_Game_Boy_Color",
-           "snes": "Nintendo_-_Super_Nintendo_Entertainment_System"}
+           "snes": "Nintendo_-_Super_Nintendo_Entertainment_System",
+           "n64": "Nintendo_-_Nintendo_64"}
 WIDTH, HEIGHT = 250, 190        # COVER_WIDTH and COVER_HEIGHT in port/list.c
 AT_ONCE = 12
 
@@ -70,6 +71,20 @@ OTHERS = {
     "Star Fox 2 (USA, Europe) (Classic Mini, Switch Online)": ("snes", "Star Fox 2 (USA, Europe)"),
     "eb_msu1": ("snes", "EarthBound (USA)"),
     "loz3-dx": ("snes", "Legend of Zelda, The - A Link to the Past - Redux (USA)"),
+    "(Hack) 40 Winks (Europe)": ("n64", "40 Winks (Europe) (En,Es,It) (Proto)"),
+    "(Hack) BK - The Jiggies of Time v1.3": ("n64", "Banjo-Kazooie (USA)"),
+    "(Hack) Custom Robo Final v1": ("n64", "Custom Robo (Japan)"),
+    "(Hack) Dinosaur Planet v2025_01_01_Cosmetic": ("n64", "Dinosaur Planet (USA) (Proto)"),
+    "(Hack) Donkey Kong 64 - Tag Anywhere v5.U": ("n64", "Donkey Kong 64 (USA)"),
+    "(Hack) Mario Kart 64 - Amped Up v3.21": ("n64", "Mario Kart 64 (USA)"),
+    "(Hack) Mario Party 3 - StarStruck v1.0": ("n64", "Mario Party 3 (USA)"),
+    "(Hack) Paper Mario - TTYD64": ("n64", "Paper Mario (USA)"),
+    "(Hack) Smash Remix v2.0.1": ("n64", "Super Smash Bros. (USA)"),
+    "(Hack) Super Mario Star Road (Classic N64 Port) (v1.02)": ("n64", "Super Mario 64 (USA)"),
+    "(Hack) The Legend of Zelda - Majora's Mask Redux (USA)": ("n64", "Legend of Zelda, The - Majora's Mask - Redux (USA)"),
+    "(Hack) The Legend of Zelda - Ocarina of Time - Master Quest Redux (USA)": ("n64", "Legend of Zelda, The - Ocarina of Time - Master Quest (USA) (GameCube)"),
+    "(Hack) The Legend of Zelda - Ocarina of Time Redux (USA)": ("n64", "Legend of Zelda, The - Ocarina of Time - Redux (USA)"),
+    "(Hack) The Legend of Zelda - The Missing Link": ("n64", "Legend of Zelda, The - Ocarina of Time (USA)"),
 }
 
 
@@ -153,7 +168,7 @@ def main():
             return game, None, str(error)
 
     for system in args.system or SYSTEMS:
-        endings = {".zip", f".{system}"} | {"gbc": {".gb"}, "snes": {".sfc", ".smc"}}.get(system, set())
+        endings = {".zip", f".{system}"} | {"gbc": {".gb"}, "snes": {".sfc", ".smc"}, "n64": {".z64", ".v64"}}.get(system, set())
         # The launcher looks for a cover by the file's name, whatever folder it is in.
         games = sorted({path.stem for path in (args.card / "media" / system).rglob("*")
                         if path.suffix.lower() in endings and not path.name.startswith(".")})

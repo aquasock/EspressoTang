@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// What nes.c, gbc.c and snes.c have in common. NAME [--resume] GAME: play it in another core, from
+// What nes.c, gbc.c, snes.c and n64.c have in common. NAME [--resume] GAME: play it in another core, from
 // its save state if so asked. The FPGA gets that core, so this system stops; it is back
 // when HOME and - are held in the game, or RECONFIG is pressed.
 // Then init starts `NAME --saves`, which puts what was saved on the card.
 //
 // Each defines, before this: NAME, SYSTEM, for what is said, CORE, PLAYER unless the core is
-// the whole console, and ROOM and ROOM_SAID, the largest game; and after it what is below under "Its own".
+// the whole console, ROOM and ROOM_SAID, the largest game, and LEAVE if that is done otherwise; and after it what is below under "Its own".
 #pragma once
 #include <errno.h>
 #include <fcntl.h>
@@ -33,6 +33,10 @@ static const struct {
     { "clock", "cartridge's clock", "/sd/media/saves", ".rtc" },
 };
 enum { BATTERY, STATE, CLOCK, KINDS };
+
+#ifndef LEAVE
+#define LEAVE "Hold HOME and - in the game to come back."
+#endif
 
 // Its own: whether a file that starts so, with zeros behind its end, can be a game; the name of the folders of a game;
 // the player's settings in hex; and whether games have a clock to keep.
@@ -329,7 +333,7 @@ int main(int argc, char **argv)
         return fail(LAST, strerror(errno));
     if (!write_file(NEXT, O_CREAT | O_TRUNC, next, strlen(next)))
         return fail(NEXT, strerror(errno));
-    printf("Starting %s\nHold HOME and - in the game to come back.\n", strrchr(game, '/') + 1);
+    printf("Starting %s\n" LEAVE "\n", strrchr(game, '/') + 1);
     fflush(stdout);
     snprintf(request, sizeof request, "%s\n%s\n%s\n%s\n%s\nof %s\nsettings %s%s%s%s", CORE, PLAYER, made, paths[BATTERY], paths[STATE],
              game, settings, resume ? "\nresume" : "", has_clock() && paths[CLOCK][0] != '-' ? "\nclock " : "",

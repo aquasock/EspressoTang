@@ -1,6 +1,7 @@
 // Made by userland/launcher/pixel.py: do not change it by hand.
     {"nes", 0xC906},
     {"snes", 0x7254},
+    {"n64", 0x8287},
     {"gb", 0x2BE8},
     {"gbc", 0xA1AF},
     {"gba", 0x3317},
