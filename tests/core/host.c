@@ -68,7 +68,7 @@ void play_write(const void *data, size_t len) { if (on_write) on_write(data, len
 uint32_t play_ms(void) { return now_ms; }
 void play_say(const char *line) { if (strlen(lines) + strlen(line) + 2 < sizeof(lines)) strcat(strcat(lines, line), "\n"); }
 
-void *play_memory(uint32_t size) 
+static void *memory(uint32_t size)
 {
     if (no_memory_at && --no_memory_at == 0) {
         if (no_memory_times && no_memory_times--)
@@ -77,7 +77,23 @@ void *play_memory(uint32_t size)
     }
     return no_memory && size > (unsigned)no_memory ? NULL : malloc(size);
 }
-void command_write(const void *data, size_t len) { memcpy(written, data, len); written_len = len; }
+
+// Each piece alone, so that a byte past its end is found.
+bool play_memory(uint8_t **piece, uint32_t size)
+{
+    void *may = memory(size);
+    free(may);
+    for (uint32_t at = 0; may && at < size; at += PLAY_PIECE)
+        piece[at / PLAY_PIECE] = malloc(size - at < PLAY_PIECE ? size - at : PLAY_PIECE);
+    return may;
+}
+
+void command_write(const void *data, size_t len)
+{
+    if (written_len + len <= sizeof(written))
+        memcpy(written + written_len, data, len);
+    written_len += len;
+}
 
 void core_say(const char *text) { strcat(said, text); }
 

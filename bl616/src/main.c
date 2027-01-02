@@ -135,13 +135,35 @@ uint32_t play_ms(void)
     return bflb_mtimer_get_time_ms();
 }
 
-// The radio's tasks take from the same; it has little to do during a game. With Wi-Fi,
-// 160 KB are free then, for a state of 84 KB and a battery save of 32.
-#define SPARE (32u << 10)
+// What is left for the rest in the main heap, and in the radio's own. Wi-Fi passes nothing on
+// during a game and sends next to nothing.
+#define SPARE (16u << 10)
+#define SPARE_RADIO (8u << 10)
 
-void *play_memory(uint32_t size)
+static uint8_t *piece_of(uint32_t size)
 {
-    return kfree_size(0) > size + SPARE ? malloc(size) : NULL;
+    uint8_t *p = NULL;
+    if (kfree_size(MM_HEAP_OCRAM_0) > size + SPARE)
+        p = kmalloc(size, MM_FLAG_HEAP_OCRAM_0 | MM_FLAG_ALIGN_CACHE);
+    if (!p && kfree_size(MM_HEAP_WRAM_0) > size + SPARE_RADIO)
+        p = kmalloc(size, MM_FLAG_HEAP_WRAM_0 | MM_FLAG_ALIGN_CACHE);
+    return p;
+}
+
+bool play_memory(uint8_t **piece, uint32_t size)
+{
+    for (uint32_t at = 0; at < size; at += PLAY_PIECE) {
+        uint8_t **const one = &piece[at / PLAY_PIECE];
+        *one = piece_of(size - at < PLAY_PIECE ? size - at : PLAY_PIECE);
+        if (*one)
+            continue;
+        for (uint8_t **p = piece; p < one; p++) {
+            free(*p);
+            *p = NULL;
+        }
+        return false;
+    }
+    return true;
 }
 
 void play_say(const char *line)
@@ -153,8 +175,9 @@ void play_say(const char *line)
 size_t status_text(char *out, size_t max)
 {
     const int n = snprintf(out, max,
-        "bl616 %s\nup %u s\nfree %u bytes\nsd card %s\nconsole %s\ndamaged messages %u\nradio %s, %s\n",
+        "bl616 %s\nup %u s\nfree %u bytes, %u in the main heap with %u in one piece\nsd card %s\nconsole %s\ndamaged messages %u\nradio %s, %s\n",
         FIRMWARE_VERSION, (unsigned)(bflb_mtimer_get_time_ms() / 1000), (unsigned)kfree_size(0),
+        (unsigned)kfree_size(MM_HEAP_OCRAM_0), (unsigned)kmax_free_size(MM_HEAP_OCRAM_0),
         core_loading() ? "the bl616's, which loads a core"
         : bflb_gpio_read(bflb_device_get_by_name("gpio"), CARD_SELECT) ? "held by the bl616" : "left to the fpga",
         bridge.linked ? "in messages" : "plain", (unsigned)bridge.bad,

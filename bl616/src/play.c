@@ -98,8 +98,32 @@ const kept_t *play_kept(unsigned which)
 
 static void drop(kept_t *kept)
 {
-    free(kept->data);
+    for (unsigned i = 0; i < PLAY_PIECES; i++)
+        free(kept->piece[i]);
     *kept = (kept_t){ 0 };
+}
+
+static bool room(kept_t *kept, uint32_t size)
+{
+    drop(kept);
+    if (size == 0 || size > PLAY_SAVE_MOST || !play_memory(kept->piece, size))
+        return false;
+    kept->size = size;
+    return true;
+}
+
+static void keep(kept_t *kept, uint32_t at, const uint8_t *data, uint32_t len)
+{
+    for (; len; len--, at++)
+        kept->piece[at / PLAY_PIECE][at % PLAY_PIECE] = *data++;
+}
+
+static uint32_t kept_crc(const kept_t *kept)
+{
+    uint32_t crc = 0;
+    for (uint32_t at = 0; at < kept->size; at += PLAY_PIECE)
+        crc = crc32_update(crc, kept->piece[at / PLAY_PIECE], kept->size - at < PLAY_PIECE ? kept->size - at : PLAY_PIECE);
+    return crc;
 }
 
 void play_forget(void)
@@ -188,7 +212,7 @@ static bool sum(source_t *s, uint32_t size, uint32_t *crc)
 // How much it is, by the first of the settings.
 static const uint32_t n64_saves[] = { 0, 512, 2 << 10, 32 << 10, 96 << 10, 128 << 10 };
 
-static uint8_t *s_room; // for the battery save, had before the game so that there is one after it
+static kept_t s_room; // for the battery save, had before the game so that there is one after it
 
 // The card's battery save, and room for the one that comes of the game.
 static const char *save_check(uint8_t *part, const uint32_t *sizes, uint32_t save)
@@ -201,9 +225,8 @@ static const char *save_check(uint8_t *part, const uint32_t *sizes, uint32_t sav
     file_open(&s, FILE_BATTERY, part);
     if (!sum(&s, sizes[FILE_BATTERY], &s_give_crc[KEPT_BATTERY]))
         return "the save cannot be read";
-    free(s_room);
-    s_room = save ? play_memory(save) : NULL;
-    return save && !s_room ? "there is no memory for the battery save" : NULL;
+    drop(&s_room);
+    return save && !room(&s_room, save) ? "there is no memory for the battery save" : NULL;
 }
 
 static const char *whole_check(uint8_t *part, const uint32_t *sizes)
@@ -291,25 +314,24 @@ static void saving_start(unsigned which, const char *counts)
     s_saving.which = which;
     s_saving.hex = which != KEPT_STATE;
     s_saving.have = 0;
-    s_saving.kept.size = size;
-    s_saving.kept.crc = crc;
     // Without room its bytes still have to be let go by.
     s_saving.failed = size == 0 || size > PLAY_SAVE_MOST || strstr(end, "BLANK");
     if (s_saving.failed)
         return;
-    s_saving.kept.data = play_memory(size);
-    if (!s_saving.kept.data) {
+    bool had = room(&s_saving.kept, size);
+    if (!had) {
         // The last one of its kind, which this one replaces, may be what has the room.
         drop(&s_kept[which]);
-        s_saving.kept.data = play_memory(size);
+        had = room(&s_saving.kept, size);
     }
-    if (!s_saving.kept.data && which != KEPT_STATE && s_kept[KEPT_STATE].data) {
+    if (!had && which != KEPT_STATE && s_kept[KEPT_STATE].piece[0]) {
         drop(&s_kept[KEPT_STATE]);
         s_lost[KEPT_STATE] = true;
-        s_saving.kept.data = play_memory(size);
+        had = room(&s_saving.kept, size);
     }
-    s_lost[which] = !s_saving.kept.data;
-    if (!s_saving.kept.data) {
+    s_saving.kept.crc = crc;
+    s_lost[which] = !had;
+    if (!had) {
         s_saving.failed = true;
         play_say("there is no memory for a save");
     }
@@ -318,17 +340,17 @@ static void saving_start(unsigned which, const char *counts)
 static void saving_byte(uint8_t byte)
 {
     if (!s_saving.failed && s_saving.have < s_saving.kept.size)
-        s_saving.kept.data[s_saving.have] = byte;
+        keep(&s_saving.kept, s_saving.have, &byte, 1);
     s_saving.have++;
 }
 
 static void saving_end(void)
 {
     if (!s_saving.failed && s_saving.have == s_saving.kept.size &&
-        crc32_update(0, s_saving.kept.data, s_saving.kept.size) == s_saving.kept.crc) {
+        kept_crc(&s_saving.kept) == s_saving.kept.crc) {
         drop(&s_kept[s_saving.which]);
         s_kept[s_saving.which] = s_saving.kept;
-        s_saving.kept.data = NULL;
+        s_saving.kept = (kept_t){ 0 };
     } else if (!s_saving.failed) {
         play_say("a save has not arrived whole");
     }
@@ -505,9 +527,8 @@ static int reply(uint32_t ms)
     return -1;
 }
 
-static const char *send(source_t *s, uint32_t address, uint32_t size, uint32_t crc)
+static const char *send_by(uint8_t *block, source_t *s, uint32_t address, uint32_t size, uint32_t crc)
 {
-    static uint8_t block[BLOCK + 4];
     put(block, LOAD_MAGIC);
     put(block + 4, address);
     put(block + 8, size);
@@ -533,6 +554,15 @@ static const char *send(source_t *s, uint32_t address, uint32_t size, uint32_t c
         left -= n;
     }
     return reply(CHECK_MS) ? "the player's core has not got it whole" : NULL;
+}
+
+// The block is there only for so long: a battery save of 128 KB needs its memory.
+static const char *send(source_t *s, uint32_t address, uint32_t size, uint32_t crc)
+{
+    uint8_t *block = malloc(BLOCK + 4);
+    const char *wrong = block ? send_by(block, s, address, size, crc) : "not enough memory";
+    free(block);
+    return wrong;
 }
 
 // What the line in s_heard asks for, if it is there and as large.
@@ -712,7 +742,7 @@ static bool read_save(uint32_t size)
             if (crc == (s_reply[n] << 8 | s_reply[n + 1]))
                 break;
         }
-        memcpy(s_room + at, s_reply, n);
+        keep(&s_room, at, s_reply, n);
         at += n;
     }
     return true;
@@ -739,7 +769,7 @@ static const char *write_save(uint8_t *part, uint32_t size)
             frame(FRAME_SAVE, data, 3 + n);
             at += n;
         }
-        if (read_save(size) && crc32_update(0, s_room, size) == crc) {
+        if (read_save(size) && kept_crc(&s_room) == crc) {
             s_give_crc[KEPT_BATTERY] = crc;
             return NULL;
         }
@@ -794,10 +824,10 @@ static const char *whole_start(uint8_t *part, bool *gone)
             if (!read_save(save))
                 return "the battery save could not be read";
             // One that is as it was is not news.
-            const uint32_t crc = crc32_update(0, s_room, save);
-            if (crc != s_give_crc[KEPT_BATTERY]) {
-                s_kept[KEPT_BATTERY] = (kept_t){ s_room, save, crc };
-                s_room = NULL;
+            s_room.crc = kept_crc(&s_room);
+            if (s_room.crc != s_give_crc[KEPT_BATTERY]) {
+                s_kept[KEPT_BATTERY] = s_room;
+                s_room = (kept_t){ 0 };
             }
             return NULL;
         }
@@ -880,7 +910,7 @@ static bool s_home;  // HOME and - were held
 static bool s_whole; // s_room has all of one save
 static bool s_cut;   // one was not got to its end
 // Where the next one arrives, so that one cut off does not cost the last. Without the memory for it, over the last.
-static uint8_t *s_next;
+static kept_t s_next;
 
 static int n64_said(uint8_t byte)
 {
@@ -950,7 +980,7 @@ static int n64_fetch(uint32_t size)
     static uint8_t block[N64_BLOCK + 2];
     uint32_t asked = play_ms();
     int said = -1;
-    uint8_t *to = s_next ? s_next : s_room;
+    kept_t *to = s_next.piece[0] ? &s_next : &s_room;
     play_write("V", 1);
     while (said != N64_NO_SAVE && said != N64_SAVE) {
         const int byte = hear();
@@ -964,7 +994,7 @@ static int n64_fetch(uint32_t size)
     s_cut = said == N64_SAVE;
     if (!s_cut)
         return said;
-    s_whole &= to != s_room;
+    s_whole &= to != &s_room;
     for (uint32_t at = 0; at < size;) {
         int tries = 0;
         for (;;) {
@@ -990,13 +1020,14 @@ static int n64_fetch(uint32_t size)
                 ;
             play_write("-", 1);
         }
-        memcpy(to + at, block, N64_BLOCK);
+        keep(to, at, block, N64_BLOCK);
         at += N64_BLOCK;
         play_write("+", 1);
     }
-    if (s_next) {
-        s_next = s_room;
-        s_room = to;
+    if (to == &s_next) {
+        const kept_t last = s_room;
+        s_room = s_next;
+        s_next = last;
     }
     s_whole = true;
     s_cut = false;
@@ -1026,7 +1057,7 @@ static const char *n64_start(uint8_t *part, bool *gone)
     if (wrong || *gone)
         return wrong;
     play_say("EspressoN64 runs");
-    s_next = save ? play_memory(save) : NULL;
+    room(&s_next, save);
     uint32_t heard = play_ms(), asked = heard, looked = heard;
     bool lost = false; // no answer at the end
     while (!s_home) {
@@ -1058,14 +1089,13 @@ static const char *n64_start(uint8_t *part, bool *gone)
                 break;
         }
     }
-    free(s_next);
-    s_next = NULL;
+    drop(&s_next);
     if (s_whole) {
         // One that is as it was is not news.
-        const uint32_t crc = crc32_update(0, s_room, save);
-        if (!s_give_size[KEPT_BATTERY] || crc != s_give_crc[KEPT_BATTERY]) {
-            s_kept[KEPT_BATTERY] = (kept_t){ s_room, save, crc };
-            s_room = NULL;
+        s_room.crc = kept_crc(&s_room);
+        if (!s_give_size[KEPT_BATTERY] || s_room.crc != s_give_crc[KEPT_BATTERY]) {
+            s_kept[KEPT_BATTERY] = s_room;
+            s_room = (kept_t){ 0 };
         }
     }
     return lost || s_cut ? "the battery save could not be read" : NULL;
@@ -1080,8 +1110,7 @@ const char *play_run(uint8_t *part, bool *flash)
     saving_stop();
     memset(s_lost, 0, sizeof(s_lost));
     const char *wrong = s_player ? start(part, &gone) : s_n64 ? n64_start(part, &gone) : whole_start(part, &gone);
-    free(s_room);
-    s_room = NULL;
+    drop(&s_room);
     saving_stop();
     if (!wrong && (s_lost[KEPT_BATTERY] || s_lost[KEPT_CLOCK]))
         wrong = "there was no memory for the battery save";

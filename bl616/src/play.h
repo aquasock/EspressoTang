@@ -42,8 +42,11 @@ bool playing(void);
 // battery save, as it left the game, the last save state, and
 // what the cartridge's clock counts from.
 enum { KEPT_BATTERY, KEPT_STATE, KEPT_CLOCK, KEPT };
+// In pieces: the BL616's memory is in two parts, and neither has 128 KB in one.
+#define PLAY_PIECE 4096u
+#define PLAY_PIECES (PLAY_SAVE_MOST / PLAY_PIECE)
 typedef struct {
-    uint8_t *data; // NULL for none
+    uint8_t *piece[PLAY_PIECES]; // the first is NULL for none; all but the last are full
     uint32_t size, crc;
 } kept_t;
 const kept_t *play_kept(unsigned which);
@@ -54,7 +57,7 @@ void play_uart(bool player); // at the players' speed, or EspressoOS's and Espre
 size_t play_read(uint8_t *out, size_t max);
 void play_write(const void *data, size_t len);
 uint32_t play_ms(void);
-void *play_memory(uint32_t size); // for free(); NULL if the rest needs it
+bool play_memory(uint8_t **piece, uint32_t size); // all its pieces, each for free(); none if the rest needs it
 void play_say(const char *line); // what the player says, for a PC
 
 #endif

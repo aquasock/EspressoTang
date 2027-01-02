@@ -212,14 +212,16 @@ static int kept(int argc, char **argv)
         if (s_wrong)
             command_printf("wrong %s\n", s_wrong);
         for (unsigned i = 0; i < KEPT; i++)
-            if (play_kept(i)->data)
+            if (play_kept(i)->piece[0])
                 command_printf("%s %08x %u %08x\n", names[i], (unsigned)s_tag, (unsigned)play_kept(i)->size,
                                (unsigned)play_kept(i)->crc);
         return 0;
     }
     for (unsigned i = 0; i < KEPT; i++) {
-        if (!strcmp(argv[2], names[i]) && play_kept(i)->data) {
-            command_write(play_kept(i)->data, play_kept(i)->size);
+        if (!strcmp(argv[2], names[i]) && play_kept(i)->piece[0]) {
+            const kept_t *it = play_kept(i);
+            for (uint32_t at = 0; at < it->size; at += PLAY_PIECE)
+                command_write(it->piece[at / PLAY_PIECE], it->size - at < PLAY_PIECE ? it->size - at : PLAY_PIECE);
             return 0;
         }
     }

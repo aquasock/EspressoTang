@@ -305,9 +305,9 @@ it behind the game in `/sd/cores/n64.game`, a second copy on the card until the 
 that at about 390 KB a second, while the core shows a blue screen: a game of 8 MB starts after 40 seconds and one of 64 after some three and a
 half minutes. The game is left with HOME and -. What it saves in, EEPROM, SRAM or Flash, is known from a list in `n64.program`, by the
 cartridge's number; a game that is not in it is given SRAM. The battery save is in `/sd/media/saves/n64`, laid out as MiSTer's are. The BL616 fetches it every three seconds
-if the game has written something, so RECONFIG loses only the last seconds; switching the power off before the launcher is back loses all since the start.
+if the game has written something, so RECONFIG loses only the last seconds, or with a save of 128 KB, for which the BL616 has no memory twice, all since the start if it is pressed just while one is fetched; switching the power off before the launcher is back loses all since the start.
 The Controller Pak is not there, and there are no save states. The saves and the buttons need a core, an `n64.program`, a BL616's firmware and an `n64` that are all
-of this version; together they have run on a PC and in simulation, not yet on the board.
+of this version.
 
 The volume, down to Mute, is under Audio in the launcher's Settings and is for every emulator but the N64's: "Volume" in
 `global.json`, in percent, 100 if it is not there. NES has the aspect ratio, one of 24 palettes and
