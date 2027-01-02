@@ -122,6 +122,15 @@ MUTANTS = [
     ("play.c", " || s_settings[0] >= sizeof(n64_saves) / sizeof(*n64_saves)", ""),
     ("play.c", "set[4 + N64_CHOSEN] -= s_settings[i];", ""),
     ("play.c", "if (taken == 1)", "if (false)"),
+    ("play.c", "n64_set() == 0 && n64_card(gone)", "false"),
+    ("play.c", "if (alone && !strstr(s_heard.line, \"N64\"))", "if (false)"),
+    ("play.c", "            tell[12] -= tell[i];", "            ;"),
+    ("play.c", "put(tell + 4, first);", "put(tell + 4, first + 1);"),
+    ("play.c", "if (count > left)", "if (false)"),
+    ("play.c", "        *gone = got == -2;\n", ""),
+    ("play.c", "if ((!there || save) && !card_take())", "if (!there && !card_take())"),
+    ("play.c", "if ((!there || save) && !card_take())", "if (!card_take())"),
+    ("core.c", "    if (run >= s_files[file].count)\n        return false;\n", ""),
     ("play.c", "memset(block, 0xff, N64_BLOCK);", "memset(block, 0, N64_BLOCK);"),
     ("play.c", "else if (++tries == TRIES) {", "else if (false) {"),
     ("play.c", "if (have == sizeof(block) && n64_sum(block) == (block[N64_BLOCK] | block[N64_BLOCK + 1] << 8))", "if (have == sizeof(block))"),
@@ -507,8 +516,10 @@ class N64:
     box, pads = {}, []
     SAVES = [0, 1, 4, 64, 192, 256]     # blocks, by kind
 
-    def __init__(self, now, **ways):
+    def __init__(self, now, sectors=None, **ways):
         self.now, self.ways, self.out, self.input = now, ways, [], b""
+        self.sectors, self.told = sectors, 0         # the card, and how many pieces of it came
+        self.waits = None           # since when for the next
         self.next_line, self.last_in = now + 500, now
         self.size = None            # of the game that is coming
         self.game, self.asked, self.games = bytearray(), 0, 0
@@ -621,6 +632,8 @@ class N64:
                 else:
                     self.kind, self.map = setting[0], setting[1:9]
                     self.say("N64 set ok  \r\n")
+            if self.way("card") and self.card():
+                return
             at = self.input.find(b"N64R")
             if at < 0 or len(self.input) < at + 12:
                 return
@@ -646,6 +659,50 @@ class N64:
             else:
                 self.bad()
 
+    def card(self):
+        """It reads the game itself: whether it is at it."""
+        at = self.input.find(b"N64D")
+        if at < 0:
+            return self.told > 0
+        if len(self.input) < at + 13:
+            return True
+        words, self.input = self.input[at + 4:at + 13], b""
+        check("the card's piece has its sum", sum(words) & 0xff == 0)
+        first, count = struct.unpack("<II", words[:8])
+        self.told += 1
+        self.waits = None
+        if self.told == self.way("card_bad"):
+            self.say("N64 card bad\r\n")
+            self.told, self.game, self.next_line = -1000, bytearray(), self.now + 500
+            return True
+        self.say("N64 card on \r\n")
+        if self.told == self.way("card_reconfig"):
+            self.stopped = self.now
+            self.say("EspressoTang boot ROM\r\n", 3000)
+            return True
+        ms = 20 + count // 16
+        self.game += self.sectors(first, count)
+        whole = struct.unpack("<I", self.game[4:8])[0] + 12
+        self.next_line = self.now + (1 << 30)
+        if self.told == self.way("card_stops"):
+            self.say("N64 rom bad \r\n", 500)
+            self.told, self.game, self.next_line = -1000, bytearray(), self.now + 1000
+        elif len(self.game) < whole:
+            self.say("N64 card ok \r\n", ms)
+            self.waits = self.now + ms
+        else:
+            check("the card's game is whole", self.game[:4] == b"N64R" and len(self.game) - whole < 512)
+            self.game, self.size = self.game[12:whole], whole - 12
+            self.games += 1
+            self.now += ms
+            self.say("N64 rom ok  \r\n")
+            if self.kind:
+                self.filling, self.saved = 0, bytearray()
+                self.say(">", 1)
+            else:
+                self.play()
+        return True
+
     def bad(self):
         self.say("N64 rom bad \r\n")
         self.size, self.input, self.next_line = None, b"", self.now + 500
@@ -664,6 +721,9 @@ class N64:
                 self.home_at = self.now + 500
                 self.say("N64 home    \r\n")
         if self.stopped is None and self.size is not None and self.filling is None and self.plays_at > self.now and self.now - self.last_in >= 500:
+            self.bad()
+        if self.waits and self.now - self.waits >= 500:
+            self.waits, self.told, self.game = None, -1000, bytearray()
             self.bad()
         if self.stopped is None and self.size is None and self.now >= self.next_line and not self.way("deaf"):
             self.next_line = self.now + 500
@@ -688,7 +748,7 @@ class Board:
             if tinynes:
                 self.nes = (Whole if self.whole else Player)(self.now.value, **self.ways)
             elif self.n64 and self.nes is None:
-                self.nes = N64(self.now.value, **self.ways)
+                self.nes = N64(self.now.value, self.sectors, **self.ways)
 
         @C.CFUNCTYPE(C.c_uint, C.POINTER(C.c_ubyte), C.c_uint)
         def read(to, most):
@@ -709,6 +769,11 @@ class Board:
             if self.n64:
                 self.now.value += count // 500      # as long as it takes
         self.keep = uart, read, write
+
+        def sectors(first, count):
+            check("the card is the core's", not C.c_int.in_dll(lib, "card_mine").value)
+            return self.disk.raw[512 * first:512 * (first + count)]
+        self.sectors = sectors
         for name, function in zip(("on_uart", "on_read", "on_write"), self.keep):
             C.c_void_p.in_dll(lib, name).value = C.cast(function, C.c_void_p).value
 
@@ -751,6 +816,7 @@ class Board:
             places.append(runs)
         if cut:
             places[2] = [places[2][0], 1]
+        places[2][-1] += ways.get("more", 0)
         lib.host_reset()
         self.speeds.clear()
         self.whole, self.n64 = "program" in skip, game[:4] == b"N64R"
@@ -1005,7 +1071,7 @@ def test(lib):
             check("N64: it began with the card's", board.nes.first == battery and board.nes.kind == kind and board.nes.map == bytes(range(1, 9)))
             check("N64: and what came of it is kept", board.kept() == ({"battery": battery[:-40] + new}, None))
             check("N64: HOME and - lead back", board.events[-3:] == back and "was left" in board.last() and not board.card_kept)
-            check(f"N64: soon after: {board.took}", board.took < 25_000)
+            check(f"N64: soon after: {board.took}", board.took < 26_000)
         check("N64: a new cartridge", board.run(core, program, game, home=8_000, **saving(kind)) == 0 and board.nes.first == b"\xff" * size and board.kept() == ({}, None))
     check("N64: nothing saved", board.run(core, program, game, home=8_000, saves={"battery": battery}, **saving(5)) == 0 and board.kept() == ({}, None))
     check("N64: saved as it was", board.run(core, program, game, home=8_000, writes=[(1_000, (0, battery[:9]))], saves={"battery": battery}, **saving(5)) == 0 and board.kept() == ({}, None))
@@ -1024,12 +1090,34 @@ def test(lib):
     check("N64: nothing of it arrives", board.run(core, program, game, home=1_000, spoil_out=1, writes=[(500, (0, bytes(7)))], **saving(2)) == 1
           and board.kept() == ({}, "the battery save could not be read"))
     check("N64: the settings once wrong", board.run(core, program, game, misses_set=1, **n64) == 0 and board.nes.sets == 2)
+    check("N64: the settings twice wrong", board.run(core, program, game, misses_set=2, **n64) == 0 and board.nes.sets == 3)
     for what, why, ways in (("is older", "older", {"old": 1}), ("does not ask for the save", "not got the save", {"never_asks": 1}), ("never gets the save", "not got the save", {"spoil_in": 1})):
         check("N64: one that " + what, board.run(core, program, game, **saving(3), **ways) == 1 and why in board.last() and board.events[-3:] == back)
         check("N64: the card after one that " + what, board.events.count("take") <= board.events.count("give"))
     board.run(core, program, game, **n64)
     check("N64: a read error", board.run(core, program, game, faults={"fail_read": reads.value}, **n64) == 1 and "cannot be read" in board.last()
           and board.events[-3:] == back)
+    # a core that reads the card itself
+    alone = loaded[:-1] + ["espresso", "espresso"]
+    for size in (8, 500, 504, 40_960, 1 << 20, 3 << 20):
+        game = n64_file(size)
+        check(f"N64's card, {size}", board.run(core, program, game, seed=size, card=1, **n64) == 0)
+        check(f"N64's card: all of it, once, and the BL616 leaves it alone: {board.events}", board.nes.game == game[12:] and board.nes.games == 1 and board.events == alone)
+        check(f"N64's card: soon: {board.took}", 60_000 < board.took < 65_000 and "EspressoN64 runs" in board.lines and "cut off" in board.last())
+    many = next(seed for seed in range(99) if board.run(core, program, game, seed=seed, card=1, **n64) == 0 and board.nes.told > 3)
+    pieces = board.nes.told
+    for what, ways in [(f"piece {n} is bad", {"card_bad": n}) for n in range(1, pieces + 1)] + [(f"piece {n} stops", {"card_stops": n}) for n in range(1, pieces + 1)]:
+        check("N64's card: " + what, board.run(core, program, game, seed=many, card=1, **n64, **ways) == 0 and board.nes.game == game[12:] and board.events == n64_there and board.took > 60_000 + len(game) // 500)
+    code = board.run(core, program, game, seed=many, card=1, card_reconfig=2, **n64)
+    check(f"N64's card: RECONFIG meanwhile: {code} {board.took} {board.events} {board.nes.typed}", code == 0 and board.events == alone
+          and "EspressoN64 runs" not in board.lines and board.nes.typed == b"" and board.took < 8_000)
+    for kind, size in ((1, 512), (5, 128 << 10)):
+        battery, new = rng.randbytes(size), rng.randbytes(40)
+        check(f"N64's card: {size} saved", board.run(core, program, game, card=1, saves={"battery": battery}, home=10_000, writes=[(9_000, (size - 40, new))], **saving(kind)) == 0
+              and board.nes.first == battery and board.kept() == ({"battery": battery[:-40] + new}, None) and not board.card_kept and "BAD-READ" not in board.events)
+    check("N64's card: the last piece goes on behind the game", board.run(core, program, game, card=1, more=3, **n64) == 0 and board.nes.game == game[12:])
+    check("N64's card: a file with too little of it", board.run(core, program, game, card=1, cut=1, **n64) == 1 and "cannot be read" in board.last() and board.events[-3:] == back)
+    check("N64's card: the settings once wrong", board.run(core, program, game, card=1, misses_set=1, **n64) == 0 and board.nes.game == game[12:])
     check("N64: TinySNES after it", board.run(core, program, rng.randbytes(40_000), **whole) == 0 and board.nes.log == ["held", "runs", "held"])
     game = rng.randbytes(40_000)
 

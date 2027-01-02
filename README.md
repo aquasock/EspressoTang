@@ -301,9 +301,9 @@ too little the game does not start.
 `n64 GAME` plays a Nintendo 64's game, a `.z64`, `.n64` or `.v64` or a `.zip` with one, of at most 64 MB, on
 [EspressoN64](https://github.com/aquasock/EspressoN64), which plays some of them; its README has a list. All of it is in its core,
 `/sd/cores/n64.core`, but for the program that the core's AE350 runs as the console's RSP: that is in `/sd/cores/n64.program`, and `n64` puts
-it behind the game in `/sd/cores/n64.game`, a second copy on the card until the next one. The BL616 sends
-that at about 390 KB a second, while the core shows a blue screen: a game of 8 MB starts after 40 seconds and one of 64 after some three and a
-half minutes. The game is left with HOME and -. What it saves in, EEPROM, SRAM or Flash, is known from a list in `n64.program`, by the
+it behind the game in `/sd/cores/n64.game`, a second copy on the card until the next one. The core reads that from the card by itself,
+told by the BL616 where it lies, while it shows a blue screen. An older core, or one that finds something wrong with the card, is sent it by the BL616 at about 390 KB a second:
+a game of 8 MB then starts after 40 seconds and one of 64 after some three and a half minutes. Those are also the times `n64` still announces. The game is left with HOME and -. What it saves in, EEPROM, SRAM or Flash, is known from a list in `n64.program`, by the
 cartridge's number; a game that is not in it is given SRAM. The battery save is in `/sd/media/saves/n64`, laid out as MiSTer's are. The BL616 fetches it every three seconds
 if the game has written something, so RECONFIG loses only the last seconds, or with a save of 128 KB, for which the BL616 has no memory twice, all since the start if it is pressed just while one is fetched; switching the power off before the launcher is back loses all since the start.
 The Controller Pak is not there, and there are no save states. The saves and the buttons need a core, an `n64.program`, a BL616's firmware and an `n64` that are all

@@ -55,6 +55,9 @@
 #define N64_SAID_MS 100     // for the rest of a line; EspressoOS wants the card soon
 #define N64_TRIES 2
 #define N64_SET_MS 1000     // for its answer to the settings; half a second of silence is a wrong one
+#define N64_ON_MS 200       // until it says that it reads the card itself; an older one never does
+#define N64_CARD_MS 6000    // for a piece of the game, and a millisecond more for every KiB. The core says within 1.4 s what
+                            // is wrong; after RECONFIG EspressoOS needs 3 s until it speaks
 #define N64_LOOK_MS 3000    // how often it is asked for what the game has saved
 #define N64_BLOCK 512u      // it is moved in these, with a sum: study/rdp/n64_save.v
 #define N64_CHOSEN 9        // the settings: play.h
@@ -842,8 +845,9 @@ static const char *whole_start(uint8_t *part, bool *gone)
 // ---- EspressoN64's core, the whole console too. What a game saves is fetched every few seconds
 // while it runs, so that RECONFIG loses little of it.
 
-// Until it says one of two lines, NULL for none: 0 or 1 for which, -1 for neither.
-static int n64_says(const char *one, const char *other, uint32_t ms)
+// Until it says one of two lines, NULL for none: 0 or 1 for which, -1 for neither. With `alone`
+// -2 as soon as somebody else speaks, who is EspressoOS after RECONFIG.
+static int n64_hears(const char *one, const char *other, uint32_t ms, bool alone)
 {
     const uint32_t start = play_ms();
     do {
@@ -854,10 +858,56 @@ static int n64_says(const char *one, const char *other, uint32_t ms)
                 return 0;
             if (other && strstr(s_heard.line, other))
                 return 1;
+            if (alone && !strstr(s_heard.line, "N64"))
+                return -2;
         }
         core_wait(1);
     } while (play_ms() - start <= ms);
     return -1;
+}
+
+static int n64_says(const char *one, const char *other, uint32_t ms)
+{
+    return n64_hears(one, other, ms, false);
+}
+
+// 0 if it has taken the settings, 1 if it got them wrong, -1 if it does not know them.
+static int n64_set(void)
+{
+    uint8_t set[4 + N64_CHOSEN + 1] = { 'N', '6', '4', 'C' };
+    memcpy(set + 4, s_settings, N64_CHOSEN);
+    for (unsigned i = 0; i < N64_CHOSEN; i++)
+        set[4 + N64_CHOSEN] -= s_settings[i];
+    play_write(set, sizeof(set));
+    return n64_says("N64 set ok", "N64 set bad", N64_SET_MS);
+}
+
+// The core reads the game from the card itself, which is not the BL616's meanwhile, and is told
+// one piece after the other: study/rdp/n64_card.v. Whether it has all of it and runs it; if not,
+// and it is not `gone`, the game can still be sent.
+static bool n64_card(bool *gone)
+{
+    uint32_t left = (s_game_size + SECTOR_SIZE - 1) / SECTOR_SIZE, first, count;
+    for (unsigned run = 0; left; run++) {
+        if (!file_run(FILE_GAME, run, &first, &count))
+            return false;
+        if (count > left)
+            count = left;
+        uint8_t tell[4 + 8 + 1] = { 'N', '6', '4', 'D' };
+        put(tell + 4, first);
+        put(tell + 8, count);
+        for (unsigned i = 4; i < 12; i++)
+            tell[12] -= tell[i];
+        play_write(tell, sizeof(tell));
+        if (n64_says("N64 card on", " bad", N64_ON_MS))
+            return false;
+        left -= count;
+        const int got = n64_hears(left ? "N64 card ok" : "N64 rom ok", " bad", N64_CARD_MS + count / 2, true);
+        *gone = got == -2;
+        if (got)
+            return false;
+    }
+    return true;
 }
 
 // NULL and not `gone` if it has all of the game and runs it, or waits for the save.
@@ -870,12 +920,7 @@ static const char *n64_give(uint8_t *part, bool *gone)
         // It says twice a second that it waits, and nothing once it gets a game.
         if (n64_says("N64 ready", NULL, START_MS))
             return attempt ? "the core does not wait for the game again" : "the core has not started";
-        uint8_t set[4 + N64_CHOSEN + 1] = { 'N', '6', '4', 'C' };
-        memcpy(set + 4, s_settings, N64_CHOSEN);
-        for (unsigned i = 0; i < N64_CHOSEN; i++)
-            set[4 + N64_CHOSEN] -= s_settings[i];
-        play_write(set, sizeof(set));
-        const int taken = n64_says("N64 set ok", "N64 set bad", N64_SET_MS);
+        const int taken = n64_set();
         if (taken == 1)
             continue;
         if (taken)
@@ -1044,10 +1089,17 @@ static int n64_fetch(uint32_t size)
 static const char *n64_start(uint8_t *part, bool *gone)
 {
     const uint32_t save = n64_saves[s_settings[0]];
-    if (!card_take())
-        return "the card does not answer";
     play_say("EspressoN64 is given the game");
-    const char *wrong = n64_give(part, gone);
+    if (n64_says("N64 ready", NULL, START_MS))
+        return "the core has not started";
+    const bool there = n64_set() == 0 && n64_card(gone);
+    if (*gone)
+        return NULL;
+    if (there)
+        core_wait(2); // it ends its last command to the card
+    if ((!there || save) && !card_take())
+        return "the card does not answer";
+    const char *wrong = there ? NULL : n64_give(part, gone);
     memset(s_tail, 0, sizeof(s_tail));
     s_home = s_whole = s_cut = false;
     if (!wrong && !*gone && save)

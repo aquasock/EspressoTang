@@ -55,6 +55,15 @@ uint32_t file_next(place_t *at, uint8_t *to, uint32_t most)
     return n;
 }
 
+bool file_run(unsigned file, unsigned run, uint32_t *first, uint32_t *count)
+{
+    if (run >= s_files[file].count)
+        return false;
+    *first = s_files[file].runs[run].first;
+    *count = s_files[file].runs[run].count;
+    return true;
+}
+
 static uint32_t word(const uint8_t *p)
 {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
